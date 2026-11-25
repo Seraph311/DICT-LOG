@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Layout from '../components/Layout.jsx';
 import { api } from '../api.js';
 
@@ -233,6 +234,11 @@ export default function AdminPage() {
   return (
     <Layout>
       <div className="page-heading"><div><p className="eyebrow">Administrator</p><h1>System administration</h1><p className="muted">Manage staff accounts, lookup lists, and audit history.</p></div></div>
+      <section className="card">
+        <h2>Import legacy logsheet</h2>
+        <p className="muted">Review a CSV dry run before adding visitor or survey records.</p>
+        <Link className="btn btn-primary" to="/admin#import">Open legacy import</Link>
+      </section>
       <UserPanel />
       <LookupPanel />
       <ImportPanel />
