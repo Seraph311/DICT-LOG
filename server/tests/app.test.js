@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import request from 'supertest';
 import { PDFParse } from 'pdf-parse';
 import jwt from 'jsonwebtoken';
@@ -6,6 +7,7 @@ import app from '../src/app.js';
 import { pool } from '../src/db/pool.js';
 import { config } from '../src/config.js';
 import { todayISO } from '../src/validation/visitors.js';
+import { parseLegacyDate } from '../src/import/legacy.js';
 
 const password = 'Demo#2026';
 const roles = ['anonymous', 'front_desk', 'administrator'];
@@ -243,6 +245,8 @@ describe('role matrix', () => {
       actual.push((await req).status);
     }
     expect(actual).toEqual([401, 403, 200]);
+    await request(app).get('/api/import/status').set('Cookie', users.front_desk).expect(403);
+    await request(app).post('/api/import/visitors/confirm').set('Cookie', users.front_desk).expect(403);
   });
 
   it('allows checkout start and completion for anonymous, front_desk, and administrator', async () => {
@@ -456,6 +460,260 @@ describe('visitor checkout', () => {
   });
 });
 
+describe('legacy CSV imports', () => {
+  it.each([
+    ['11/6/2026', '2026-11-06'],
+    ['11/06/2026', '2026-11-06'],
+    ['2026-11-06', '2026-11-06'],
+    ['Nov 6, 2026', '2026-11-06'],
+    ['2/30/2026', null],
+  ])('parses legacy date %s', (input, expected) => {
+    expect(parseLegacyDate(input)).toBe(expected);
+  });
+
+  function mdy(date = todayISO()) {
+    const [year, month, day] = date.split('-');
+    return `${Number(month)}/${Number(day)}/${year}`;
+  }
+
+  it('dry-runs tolerant visitor exports, normalizes values, and confirms with duplicates protected', async () => {
+    const csv = [
+      'Date,Name,Gender,Purpose,Contact number,Timestamp,',
+      `${mdy()},Synthetic Visitor,female,Library help,917 123-4567,11/26/2026 9:00 AM,`,
+      '2/30/2026,Bad Date,Male,PSA Appointment,9181234567,11/26/2026 9:00 AM,',
+    ].join('\n');
+    const before = await pool.query('SELECT count(*)::int AS count FROM visitor_logs');
+    const dryRun = await request(app)
+      .post('/api/import/visitors')
+      .set('Cookie', users.administrator)
+      .attach('file', Buffer.from(csv), 'synthetic-visitors.csv')
+      .expect(200);
+    expect(dryRun.body).toMatchObject({ accepted: 1, rejected: 1, duplicates: 0, mapped: 1 });
+    expect(dryRun.body.preview[0].data).toMatchObject({
+      visit_date: todayISO(),
+      gender: 'Female',
+      purpose: 'Others',
+      purpose_other: 'Library help',
+      contact_number: '09171234567',
+    });
+    const unchanged = await pool.query('SELECT count(*)::int AS count FROM visitor_logs');
+    expect(unchanged.rows[0].count).toBe(before.rows[0].count);
+
+    await request(app)
+      .post('/api/import/visitors/confirm')
+      .set('Cookie', users.administrator)
+      .field('confirmPreviousImport', 'true')
+      .attach('file', Buffer.from(csv), 'synthetic-visitors.csv')
+      .expect(200);
+    const importStatus = await request(app)
+      .get('/api/import/status')
+      .set('Cookie', users.administrator)
+      .expect(200);
+    expect(importStatus.body.importedAt).toBeTruthy();
+    const stored = await pool.query(
+      `SELECT visit_date, contact_number, source, time_in, time_out, purpose, purpose_other
+       FROM visitor_logs WHERE name='Synthetic Visitor'`,
+    );
+    expect(stored.rows[0]).toMatchObject({
+      visit_date: todayISO(),
+      contact_number: '09171234567',
+      source: 'import',
+      time_in: null,
+      time_out: null,
+      purpose: 'Others',
+      purpose_other: 'Library help',
+    });
+    const batch = await pool.query(
+      `SELECT row_count, success_count, error_count, duplicate_count
+       FROM import_batches WHERE filename='synthetic-visitors.csv' ORDER BY id DESC LIMIT 1`,
+    );
+    expect(batch.rows[0]).toEqual({
+      row_count: 2,
+      success_count: 1,
+      error_count: 1,
+      duplicate_count: 0,
+    });
+
+    const duplicateRun = await request(app)
+      .post('/api/import/visitors')
+      .set('Cookie', users.administrator)
+      .attach('file', Buffer.from(csv), 'synthetic-visitors.csv')
+      .expect(200);
+    expect(duplicateRun.body).toMatchObject({ accepted: 0, rejected: 1, duplicates: 1 });
+
+    const secondCsv = `Date,Name,Gender,Purpose,Contact number\n${mdy()},Second Legacy,Male,PSA Appointment,9181234567`;
+    await request(app)
+      .post('/api/import/visitors/confirm')
+      .set('Cookie', users.administrator)
+      .attach('file', Buffer.from(secondCsv), 'second-visitors.csv')
+      .expect(400);
+    await request(app)
+      .post('/api/import/visitors/confirm')
+      .set('Cookie', users.administrator)
+      .field('confirmPreviousImport', 'true')
+      .attach('file', Buffer.from(secondCsv), 'second-visitors.csv')
+      .expect(200);
+  });
+
+  it('matches visitor choices case-insensitively and normalizes +639 numbers', async () => {
+    const csv = `Visit Date,Name,Gender,Purpose,Phone\n${todayISO()},Phone Format Test,fEmAlE,pSa appointment,+63 917-000-0033`;
+    const result = await request(app)
+      .post('/api/import/visitors')
+      .set('Cookie', users.administrator)
+      .attach('file', Buffer.from(csv), 'phone-format.csv')
+      .expect(200);
+    expect(result.body.preview[0].data).toMatchObject({
+      gender: 'Female',
+      purpose: 'PSA Appointment',
+      contact_number: '+639170000033',
+    });
+  });
+
+  it('merges survey office columns, drops email, and rejects ambiguous offices', async () => {
+    const email = 'synthetic-survey@example.invalid';
+    const csv = [
+      'Timestamp,Email Address,Date,Age,Sex,Gender,Region of residence,Type of availed service,Office visited/concerned (external),Office visited/concerned (internal)',
+      `11/26/2026 9:00 AM,${email},${mdy()},60 and above (60 pataas),Prefer not to say,Prefer Not to Say,Bicol Region (Region V),External/Serbisyong Panlabas,Cybersecurity Bureau,,`,
+      `11/26/2026 9:01 AM,,${mdy()},26-35,Female,Feminine,Bicol Region (Region V),External/Serbisyong Panlabas,Cybersecurity Bureau,Finance Service`,
+      `11/26/2026 9:02 AM,,${mdy()},26-35,Female,Feminine,Bicol Region (Region V),External/Serbisyong Panlabas,,`,
+    ].join('\n');
+    const before = await pool.query('SELECT count(*)::int AS count FROM csm_responses');
+    const dryRun = await request(app)
+      .post('/api/import/csm')
+      .set('Cookie', users.administrator)
+      .attach('file', Buffer.from(csv), 'synthetic-survey.csv')
+      .expect(200);
+    expect(dryRun.body).toMatchObject({ accepted: 1, rejected: 2, duplicates: 0 });
+    expect(dryRun.body.preview[1].reason).toContain('Fill exactly one');
+    expect(dryRun.body.preview[2].reason).toContain('Fill exactly one');
+    expect(dryRun.body.preview[0].data).toMatchObject({
+      age_group: '60 and above (60 pataas)',
+      sex: 'Prefer not to say',
+      office: 'Cybersecurity Bureau',
+    });
+    const unchanged = await pool.query('SELECT count(*)::int AS count FROM csm_responses');
+    expect(unchanged.rows[0].count).toBe(before.rows[0].count);
+
+    await request(app)
+      .post('/api/import/csm/confirm')
+      .set('Cookie', users.administrator)
+      .attach('file', Buffer.from(csv), 'synthetic-survey.csv')
+      .expect(200);
+    const stored = await pool.query(
+      `SELECT age_group, sex, office, to_jsonb(csm_responses)::text AS response_text
+       FROM csm_responses WHERE age_group='60 and above (60 pataas)' ORDER BY id DESC LIMIT 1`,
+    );
+    expect(stored.rows[0].sex).toBe('Prefer not to say');
+    expect(stored.rows[0].office).toBe('Cybersecurity Bureau');
+    expect(stored.rows[0].response_text).not.toContain(email);
+  });
+
+  it('supports manual column mapping for renamed visitor headers', async () => {
+    const csv = await readFile(new URL('../../sample-data/renamed-visitor-export-sample.csv', import.meta.url));
+    const mapping = { name: 1, gender: 2, purpose: 3 };
+    const unmapped = await request(app)
+      .post('/api/import/visitors')
+      .set('Cookie', users.administrator)
+      .attach('file', csv, 'renamed-visitors.csv')
+      .expect(200);
+    expect(unmapped.body.missingFields).toEqual(['name', 'gender', 'purpose']);
+    const blocked = await request(app)
+      .post('/api/import/visitors/confirm')
+      .set('Cookie', users.administrator)
+      .attach('file', csv, 'renamed-visitors.csv')
+      .expect(400);
+    expect(blocked.body.error.message).toContain('Map required CSV columns');
+    const dryRun = await request(app)
+      .post('/api/import/visitors')
+      .set('Cookie', users.administrator)
+      .field('mapping', JSON.stringify(mapping))
+      .attach('file', Buffer.from(csv), 'renamed-visitors.csv')
+      .expect(200);
+    expect(dryRun.body.missingFields).toEqual([]);
+    expect(dryRun.body.accepted).toBe(2);
+    expect(dryRun.body.preview[0].data.contact_number).toBe('09170000031');
+
+    await request(app)
+      .post('/api/import/visitors/confirm')
+      .set('Cookie', users.administrator)
+      .field('mapping', JSON.stringify(mapping))
+      .field('confirmPreviousImport', 'true')
+      .attach('file', Buffer.from(csv), 'renamed-visitors.csv')
+      .expect(200);
+    const imported = await pool.query(
+      `SELECT count(*)::int AS count FROM visitor_logs
+       WHERE source='import' AND name IN ('Synthetic Uma Reyes', 'Synthetic Vic Santos')`,
+    );
+    expect(imported.rows[0].count).toBe(2);
+  });
+
+  it('matches the 25-row synthetic exports without writing during dry run', async () => {
+    const visitorCsv = await readFile(new URL('../../sample-data/google-sheet-export-sample.csv', import.meta.url));
+    const surveyCsv = await readFile(new URL('../../sample-data/google-form-export-sample.csv', import.meta.url));
+    const before = await pool.query(
+      `SELECT (SELECT count(*)::int FROM visitor_logs) AS visitors,
+              (SELECT count(*)::int FROM csm_responses) AS surveys`,
+    );
+    const visitors = await request(app)
+      .post('/api/import/visitors')
+      .set('Cookie', users.administrator)
+      .attach('file', visitorCsv, 'google-sheet-export-sample.csv')
+      .expect(200);
+    expect(visitors.body).toMatchObject({ accepted: 20, rejected: 5, duplicates: 0, mapped: 1 });
+    expect(visitors.body.headers.map((header) => header.name)).not.toContain('Timestamp');
+    const survey = await request(app)
+      .post('/api/import/csm')
+      .set('Cookie', users.administrator)
+      .attach('file', surveyCsv, 'google-form-export-sample.csv')
+      .expect(200);
+    expect(survey.body).toMatchObject({ accepted: 20, rejected: 5, duplicates: 0, mapped: 0 });
+    expect(survey.body.headers.map((header) => header.name)).not.toContain('Timestamp');
+    expect(survey.body.headers.map((header) => header.name)).not.toContain('Email Address');
+    const after = await pool.query(
+      `SELECT (SELECT count(*)::int FROM visitor_logs) AS visitors,
+              (SELECT count(*)::int FROM csm_responses) AS surveys`,
+    );
+    expect(after.rows[0]).toEqual(before.rows[0]);
+
+    const visitorImport = await request(app)
+      .post('/api/import/visitors/confirm')
+      .set('Cookie', users.administrator)
+      .field('confirmPreviousImport', 'true')
+      .attach('file', visitorCsv, 'google-sheet-export-sample.csv')
+      .expect(200);
+    expect(visitorImport.body).toMatchObject({ accepted: 20, rejected: 5, mapped: 1 });
+    const surveyImport = await request(app)
+      .post('/api/import/csm/confirm')
+      .set('Cookie', users.administrator)
+      .attach('file', surveyCsv, 'google-form-export-sample.csv')
+      .expect(200);
+    expect(surveyImport.body).toMatchObject({ accepted: 20, rejected: 5 });
+    const visitorDuplicates = await request(app)
+      .post('/api/import/visitors')
+      .set('Cookie', users.administrator)
+      .attach('file', visitorCsv, 'google-sheet-export-sample.csv')
+      .expect(200);
+    const surveyDuplicates = await request(app)
+      .post('/api/import/csm')
+      .set('Cookie', users.administrator)
+      .attach('file', surveyCsv, 'google-form-export-sample.csv')
+      .expect(200);
+    expect(visitorDuplicates.body).toMatchObject({ accepted: 0, duplicates: 20, rejected: 5 });
+    expect(surveyDuplicates.body).toMatchObject({ accepted: 0, duplicates: 20, rejected: 5 });
+
+    const email = 'synthetic-respondent@example.invalid';
+    const emailSearch = await pool.query(
+      `SELECT
+         (SELECT count(*)::int FROM visitor_logs WHERE to_jsonb(visitor_logs)::text LIKE $1)
+         + (SELECT count(*)::int FROM csm_responses WHERE to_jsonb(csm_responses)::text LIKE $1)
+         + (SELECT count(*)::int FROM import_batches WHERE to_jsonb(import_batches)::text LIKE $1)
+         + (SELECT count(*)::int FROM audit_log WHERE to_jsonb(audit_log)::text LIKE $1) AS count`,
+      [`%${email}%`],
+    );
+    expect(emailSearch.rows[0].count).toBe(0);
+  });
+});
+
 describe('audit and data integrity', () => {
   it('supports audit action, user, date, and pagination filters', async () => {
     const response = await request(app)
@@ -475,7 +733,11 @@ describe('audit and data integrity', () => {
     const created = await pool.query(`SELECT id FROM visitor_logs WHERE name='Audit Test' ORDER BY id DESC LIMIT 1`);
     await request(app).patch(`/api/visitors/${created.rows[0].id}`).set('Cookie', users.front_desk).send({ name: 'Audit Edited' }).expect(200);
     await request(app).post(`/api/visitors/${created.rows[0].id}/void`).set('Cookie', users.front_desk).send({ reason: 'test' }).expect(200);
-    await request(app).post('/api/import/visitors').set('Cookie', users.administrator).attach('file', Buffer.from('visit_date,name,gender,purpose,contact_number\n2026-11-17,Audit Import,Male,PSA Appointment,09170000008'), 'x.csv').expect(200);
+    await request(app).post('/api/import/visitors/confirm')
+      .set('Cookie', users.administrator)
+      .field('confirmPreviousImport', 'true')
+      .attach('file', Buffer.from('visit_date,name,gender,purpose,contact_number\n2026-11-17,Audit Import,Male,PSA Appointment,09170000008'), 'x.csv')
+      .expect(200);
     await request(app).get('/api/export/summary.csv?from=2026-11-01&to=2026-11-30').set('Cookie', users.administrator).expect(200);
     const after = await pool.query(`SELECT action, details::text AS details FROM audit_log WHERE action IN ('create','edit','void','import','export')`);
     for (const row of after.rows) {
@@ -493,9 +755,13 @@ describe('audit and data integrity', () => {
 
   it('skips import duplicates and rejects a deactivated user cookie', async () => {
     const csv = 'visit_date,name,gender,purpose,contact_number\n2026-11-17,Unique Import,Male,PSA Appointment,09170000006\n2026-11-17,Unique Import,Male,PSA Appointment,09170000006';
-    const first = await request(app).post('/api/import/visitors').set('Cookie', users.administrator).attach('file', Buffer.from(csv), 'dupes.csv').expect(200);
-    expect(first.headers['x-import-accepted']).toBe('1');
-    expect(first.headers['x-import-duplicates']).toBe('1');
+    const first = await request(app).post('/api/import/visitors/confirm')
+      .set('Cookie', users.administrator)
+      .field('confirmPreviousImport', 'true')
+      .attach('file', Buffer.from(csv), 'dupes.csv')
+      .expect(200);
+    expect(first.body.accepted).toBe(1);
+    expect(first.body.duplicates).toBe(1);
     const admin = await pool.query(`SELECT id FROM users WHERE username='admin'`);
     try {
       await pool.query('UPDATE users SET is_active=false WHERE id=$1', [admin.rows[0].id]);

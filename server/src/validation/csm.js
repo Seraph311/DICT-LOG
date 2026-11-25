@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { todayISO } from './visitors.js';
 
 export const CSM_SERVICE_TYPES = [
   'External/Serbisyong Panlabas',
@@ -61,7 +62,7 @@ export const csmSchema = z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
       .refine(isRealDate, 'Invalid date')
-      .refine((value) => value <= new Date().toISOString().slice(0, 10), 'Date cannot be in the future'),
+      .refine((value) => value <= todayISO(), 'Date cannot be in the future'),
     age_group: z.enum(AGE_GROUPS, { error: 'Select a valid age group' }),
     age_other: z.string().trim().max(30).optional().nullable(),
     sex: z.enum(SEXES, { error: 'Select a valid sex' }),

@@ -29,12 +29,18 @@ export function parseCsv(text) {
     row.push(cell);
     if (row.some((value) => value.trim() !== '')) rows.push(row);
   }
-  if (!rows.length) return [];
-  const headers = rows[0].map((header) => header.trim());
-  return rows.slice(1).map((values, offset) => ({
-    rowNumber: offset + 2,
-    data: Object.fromEntries(headers.map((header, index) => [header, (values[index] ?? '').trim()])),
+  if (!rows.length) return { headers: [], rows: [] };
+  const headers = rows[0].map((name, index) => ({
+    index,
+    name: (index === 0 ? name.replace(/^\uFEFF/, '') : name).trim(),
   }));
+  return {
+    headers: headers.filter((header) => header.name !== ''),
+    rows: rows.slice(1).map((values, offset) => ({
+      rowNumber: offset + 2,
+      values: values.map((value) => value.trim()),
+    })),
+  };
 }
 
 export function rejectionCsv(rows) {

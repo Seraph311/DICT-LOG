@@ -175,56 +175,230 @@ function ImportPanel() {
   const [type, setType] = useState('visitors');
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
+  const [mapping, setMapping] = useState({});
+  const [confirmPreviousImport, setConfirmPreviousImport] = useState(false);
+  const [importedAt, setImportedAt] = useState(null);
+  const [committed, setCommitted] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function submit(event) {
-    event.preventDefault();
-    if (!file) return;
+  useEffect(() => {
+    api('/api/import/status')
+      .then((status) => setImportedAt(status.importedAt))
+      .catch((err) => setError(err.message));
+  }, []);
+
+  function formData() {
+    const data = new FormData();
+    data.append('file', file);
+    data.append('mapping', JSON.stringify(mapping));
+    data.append('confirmPreviousImport', String(confirmPreviousImport));
+    return data;
+  }
+
+  async function runDryRun(event) {
+    event?.preventDefault();
+    if (!file || busy) return;
     setError('');
-    setResult(null);
-    const formData = new FormData();
-    formData.append('file', file);
+    setBusy(true);
+    setCommitted(false);
     try {
       const response = await fetch(`/api/import/${type}`, {
         method: 'POST',
         credentials: 'include',
-        body: formData,
+        body: formData(),
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => null);
-        throw new Error(payload?.error?.message || 'Import failed');
+        throw new Error(payload?.error?.message || 'Dry run failed');
       }
-      const rejectionBlob = await response.blob();
-      const url = URL.createObjectURL(rejectionBlob);
-      setResult({
-        accepted: response.headers.get('X-Import-Accepted'),
-        rejected: response.headers.get('X-Import-Rejected'),
-        duplicates: response.headers.get('X-Import-Duplicates'),
-        url,
-      });
+      const report = await response.json();
+      setResult(report);
+      setImportedAt(report.importedAt);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   }
+
+  async function confirmImport() {
+    if (!file || !result || result.missingFields.length || busy) return;
+    setError('');
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/import/${type}/confirm`, {
+        method: 'POST',
+        credentials: 'include',
+        body: formData(),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(payload?.error?.message || 'Import confirmation failed');
+      }
+      const report = await response.json();
+      setResult(report);
+      setImportedAt(report.importedAt);
+      setCommitted(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadRejectedRows() {
+    if (!result?.rejectedCsv) return;
+    const url = URL.createObjectURL(new Blob([result.rejectedCsv], { type: 'text/csv' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${type}-rejections.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function resetImport() {
+    setResult(null);
+    setMapping({});
+    setConfirmPreviousImport(false);
+    setCommitted(false);
+  }
+
+  const needsPreviousConfirmation = type === 'visitors' && importedAt;
+  const labels = {
+    visit_date: 'Visit date',
+    name: 'Name',
+    gender: 'Gender',
+    purpose: 'Purpose',
+    contact_number: 'Contact number',
+    response_date: 'Response date',
+    age_group: 'Age',
+    sex: 'Sex',
+    region: 'Region of residence',
+    service_type: 'Type of service',
+    office: 'Office',
+  };
 
   return (
     <section className="card" id="import">
       <h2>Import legacy logsheet</h2>
-      <p className="muted">CSV only, up to 5 MB. Existing rows are never overwritten.</p>
+      <p className="muted">CSV only, up to 5 MB. Review a dry run before records are added.</p>
       {error && <div className="alert alert-error">{error}</div>}
-      <form className="admin-inline-form" onSubmit={submit}>
-        <select value={type} onChange={(e) => setType(e.target.value)}>
+      <form className="admin-inline-form" onSubmit={runDryRun}>
+        <select
+          aria-label="Import type"
+          value={type}
+          disabled={busy}
+          onChange={(event) => {
+            setType(event.target.value);
+            resetImport();
+          }}
+        >
           <option value="visitors">Visitors</option>
           <option value="csm">CSM responses</option>
         </select>
-        <input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files[0])} />
-        <button className="btn btn-primary" type="submit" disabled={!file}>Import CSV</button>
+        <input
+          type="file"
+          accept=".csv,text/csv"
+          disabled={busy}
+          onChange={(event) => {
+            setFile(event.target.files[0] ?? null);
+            resetImport();
+          }}
+        />
+        <button className="btn btn-primary" type="submit" disabled={!file || busy}>
+          {busy ? 'Reviewing…' : 'Run dry run'}
+        </button>
       </form>
-      {result && (
-        <div className="alert alert-success">
-          <span>Accepted: {result.accepted}; rejected: {result.rejected}; duplicates: {result.duplicates}.</span>
-          <a href={result.url} download={`${type}-rejections.csv`}>Download rejection report</a>
+
+      {result?.missingFields.length > 0 && (
+        <div className="form-grid">
+          {result.missingFields.map((field) => (
+            <div className="field" key={field}>
+              <label htmlFor={`import-map-${field}`}>Map {labels[field] ?? field}</label>
+              <select
+                id={`import-map-${field}`}
+                value={mapping[field] ?? ''}
+                onChange={(event) => {
+                  const nextMapping = { ...mapping };
+                  if (event.target.value === '') delete nextMapping[field];
+                  else nextMapping[field] = Number(event.target.value);
+                  setMapping(nextMapping);
+                }}
+              >
+                <option value="">Choose a CSV column</option>
+                {result.headers.map((header) => (
+                  <option value={header.index} key={header.index}>{header.name}</option>
+                ))}
+              </select>
+            </div>
+          ))}
+          <button className="btn btn-secondary" type="button" disabled={busy} onClick={runDryRun}>
+            Re-run dry run with mapping
+          </button>
         </div>
+      )}
+
+      {result && (
+        <>
+          <div className="summary-grid" aria-live="polite">
+            {[
+              ['Accepted', result.accepted],
+              ['Rejected', result.rejected],
+              ['Duplicates', result.duplicates],
+              ['Mapped', result.mapped],
+            ].map(([label, count]) => (
+              <div className="summary-card" key={label}>
+                <p className="summary-label">{label}</p>
+                <p className="summary-value">{count}</p>
+              </div>
+            ))}
+          </div>
+          {needsPreviousConfirmation && (
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={confirmPreviousImport}
+                onChange={(event) => setConfirmPreviousImport(event.target.checked)}
+              />
+              A visitor import was recorded on {new Date(importedAt).toLocaleString()}. I understand this import will add records and confirm it should proceed.
+            </label>
+          )}
+          {result.preview.length > 0 && (
+            <div className="table-scroll">
+              <table className="visitor-table">
+                <thead><tr><th>CSV row</th><th>Status</th><th>Details</th></tr></thead>
+                <tbody>
+                  {result.preview.map((row) => (
+                    <tr key={row.rowNumber}>
+                      <td>{row.rowNumber}</td>
+                      <td>{row.status}</td>
+                      <td>{row.reason || (row.data ? JSON.stringify(row.data) : '—')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="form-buttons">
+            {result.rejected > 0 && (
+              <button className="btn btn-secondary" type="button" onClick={downloadRejectedRows}>
+                Download rejected rows
+              </button>
+            )}
+            {!committed && (
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={busy || result.missingFields.length > 0 || (needsPreviousConfirmation && !confirmPreviousImport)}
+                onClick={confirmImport}
+              >
+                {busy ? 'Importing…' : 'Confirm import'}
+              </button>
+            )}
+          </div>
+          {committed && <div className="alert alert-success">Import complete. Batch #{result.batchId} was recorded.</div>}
+        </>
       )}
     </section>
   );
