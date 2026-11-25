@@ -207,8 +207,8 @@ function ImportPanel() {
   }
 
   return (
-    <section className="card">
-      <h2>Legacy import</h2>
+    <section className="card" id="import">
+      <h2>Import legacy logsheet</h2>
       <p className="muted">CSV only, up to 5 MB. Existing rows are never overwritten.</p>
       {error && <div className="alert alert-error">{error}</div>}
       <form className="admin-inline-form" onSubmit={submit}>

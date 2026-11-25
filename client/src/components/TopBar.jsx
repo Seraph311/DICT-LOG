@@ -38,7 +38,10 @@ export default function TopBar() {
               {user.role === 'front_desk' ? 'Visitor log' : 'Dashboard'}
             </Link>
             {user.role === 'administrator' && (
-              <Link to="/admin" className="btn btn-ghost">Admin</Link>
+              <>
+                <Link to="/admin" className="btn btn-ghost">Admin</Link>
+                <Link to="/admin#import" className="btn btn-ghost">Import</Link>
+              </>
             )}
             <button type="button" className="btn btn-ghost" onClick={handleLogout}>
               Log out
