@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
@@ -18,13 +19,23 @@ function StaffHome() {
 }
 
 export default function App() {
+  const [checkoutToken, setCheckoutToken] = useState('');
+
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/survey" element={<SurveyPage />} />
       <Route
         path="/"
-        element={<PublicVisitorPage />}
+        element={<PublicVisitorPage onCheckoutReady={setCheckoutToken} />}
+      />
+      <Route
+        path="/checkout/survey"
+        element={
+          checkoutToken
+            ? <SurveyPage checkoutToken={checkoutToken} />
+            : <Navigate to="/" replace />
+        }
       />
       <Route
         path="/staff"

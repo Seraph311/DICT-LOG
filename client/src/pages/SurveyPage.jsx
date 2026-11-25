@@ -18,13 +18,14 @@ const FILIPINO_CONFIDENTIALITY =
 const CONTACT_POINTS =
   'Anti-Red Tape Authority (ARTA) - 8478-5099 / complaints@arta.gov.ph; Presidential Action Center (PACe) - 8888; CSE Contact Center ng Bayan - 1-6565 / email@contactcenterngbayan.gov.ph';
 
-export default function SurveyPage() {
+export default function SurveyPage({ checkoutToken = '' }) {
   const [values, setValues] = useState(emptyCsm);
   const [lookups, setLookups] = useState({ age_groups: AGE_GROUPS, regions: REGIONS, offices: OFFICES });
   const [errors, setErrors] = useState({});
   const [requestError, setRequestError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [recordedTimeOut, setRecordedTimeOut] = useState('');
 
   useEffect(() => {
     api('/api/lookups')
@@ -58,7 +59,15 @@ export default function SurveyPage() {
 
     setSaving(true);
     try {
-      await api('/api/csm', { method: 'POST', body: values });
+      if (checkoutToken) {
+        const result = await api('/api/visitors/checkout/complete', {
+          method: 'POST',
+          body: { ...values, token: checkoutToken },
+        });
+        setRecordedTimeOut(result.time_out);
+      } else {
+        await api('/api/csm', { method: 'POST', body: values });
+      }
       setSubmitted(true);
     } catch (error) {
       setRequestError(error.message);
@@ -77,6 +86,19 @@ export default function SurveyPage() {
           <p className="eyebrow">Response received</p>
           <h1>Thank you for sharing your experience.</h1>
           <p className="muted">Your confidential response helps the office improve its service.</p>
+          {recordedTimeOut && (
+            <p className="checkout-recorded-time">
+              Your time out was recorded at{' '}
+              <strong>
+                {new Intl.DateTimeFormat('en-PH', {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                  timeZone: 'Asia/Manila',
+                }).format(new Date(recordedTimeOut))}
+              </strong>
+              .
+            </p>
+          )}
         </section>
         </main>
       </div>

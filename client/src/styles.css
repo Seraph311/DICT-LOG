@@ -216,6 +216,50 @@ a {
   max-width: 640px;
 }
 
+.visitor-action-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 640px;
+  border-bottom: 1px solid var(--line);
+}
+
+.visitor-action-option {
+  min-height: 3.25rem;
+  padding: 0.75rem 1rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.visitor-action-option:hover,
+.visitor-action-option:focus-visible {
+  color: var(--brand-dark);
+}
+
+.visitor-action-option:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.visitor-action-option.is-selected {
+  border-bottom-color: var(--gold);
+  color: var(--brand-dark);
+}
+
+.checkout-guidance {
+  margin: 0.5rem 0 1rem;
+}
+
+.checkout-recorded-time {
+  margin-top: 1rem;
+  color: var(--brand-dark);
+  font-size: 1rem;
+}
+
 /* Cards */
 
 .card {
