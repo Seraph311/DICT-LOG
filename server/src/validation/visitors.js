@@ -53,7 +53,11 @@ export const publicVisitorSchema = createVisitorSchema.and(
 );
 
 export const updateVisitorSchema = z
-  .object(visitorFields)
+  .object({
+    ...visitorFields,
+    time_in: z.string().datetime({ offset: true }).nullable().optional(),
+    time_out: z.string().datetime({ offset: true }).nullable().optional(),
+  })
   .partial()
   .refine((data) => Object.keys(data).length > 0, 'Provide at least one field to update');
 

@@ -29,6 +29,9 @@ router.post(
   '/public',
   publicVisitorLimiter,
   asyncHandler(async (req, res) => {
+    if (Object.hasOwn(req.body || {}, 'time_in')) {
+      throw new HttpError(400, 'time_in is set by the server');
+    }
     const data = parseOrThrow(publicVisitorSchema, {
       ...(req.body || {}),
       visit_date: undefined,
@@ -41,8 +44,8 @@ router.post(
       await client.query('BEGIN');
       const { rows } = await client.query(
         `INSERT INTO visitor_logs
-           (visit_date, name, gender, purpose, purpose_other, contact_number, created_by, source)
-         VALUES ($1, $2, $3, $4, $5, $6, NULL, 'public')
+           (visit_date, name, gender, purpose, purpose_other, contact_number, created_by, source, time_in)
+         VALUES ($1, $2, $3, $4, $5, $6, NULL, 'public', now())
          RETURNING id`,
         [
           todayISO(),
@@ -119,6 +122,9 @@ async function assertPurpose(client, purpose) {
 router.post(
   '/',
   asyncHandler(async (req, res) => {
+    if (Object.hasOwn(req.body || {}, 'time_in')) {
+      throw new HttpError(400, 'time_in is set by the server');
+    }
     const data = parseOrThrow(createVisitorSchema, req.body || {});
     const visitDate =
       req.user.role === 'administrator' && data.visit_date ? data.visit_date : todayISO();
@@ -131,8 +137,8 @@ router.post(
       await client.query('BEGIN');
       const { rows } = await client.query(
         `INSERT INTO visitor_logs
-           (visit_date, name, gender, purpose, purpose_other, contact_number, created_by, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'staff')
+           (visit_date, name, gender, purpose, purpose_other, contact_number, created_by, source, time_in)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'staff', now())
          RETURNING *`,
         [
           visitDate,
@@ -236,6 +242,12 @@ router.patch(
   asyncHandler(async (req, res) => {
     const id = parseOrThrow(idSchema, req.params.id);
     const data = parseOrThrow(updateVisitorSchema, req.body || {});
+    if (
+      (data.time_in !== undefined || data.time_out !== undefined) &&
+      req.user.role !== 'administrator'
+    ) {
+      throw new HttpError(403, 'Only administrators may correct visit times');
+    }
 
     const client = await pool.connect();
     try {
@@ -284,15 +296,33 @@ router.patch(
 
       const sets = [];
       const values = [];
-      for (const field of EDITABLE_FIELDS) {
+      for (const field of [...EDITABLE_FIELDS, 'time_in', 'time_out']) {
         if (field in data) {
           values.push(data[field] ?? null);
           sets.push(`${field} = $${values.length}`);
         }
       }
 
+      const timeChanges = {};
+      for (const field of ['time_in', 'time_out']) {
+        if (field in data) {
+          const before = existing[field]?.toISOString() ?? null;
+          const after = data[field] ? new Date(data[field]).toISOString() : null;
+          if (before !== after) timeChanges[field] = { from: before, to: after };
+        }
+      }
+
       if (sets.length === 0) {
         throw new HttpError(400, 'No changes to save');
+      }
+      const nextTimeIn = data.time_in === undefined
+        ? existing.time_in
+        : data.time_in === null ? null : new Date(data.time_in);
+      const nextTimeOut = data.time_out === undefined
+        ? existing.time_out
+        : data.time_out === null ? null : new Date(data.time_out);
+      if (nextTimeIn && nextTimeOut && nextTimeOut < nextTimeIn) {
+        throw new HttpError(400, 'Time out must not be before time in');
       }
 
       values.push(id);
@@ -308,6 +338,9 @@ router.patch(
       const changes = diffSnapshots(snapshot(existing), snapshot(updated));
       if (existing.contact_number !== updated.contact_number) {
         changes.contact_number = 'changed';
+      }
+      if (Object.keys(timeChanges).length) {
+        changes.times = timeChanges;
       }
 
       await writeAudit(client, {
