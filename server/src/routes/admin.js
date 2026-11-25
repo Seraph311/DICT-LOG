@@ -11,7 +11,7 @@ const router = Router();
 router.use(requireAuth, requireRole('administrator'));
 
 const idSchema = z.coerce.number().int().positive();
-const roleSchema = z.enum(['front_desk', 'reviewer', 'administrator']);
+const roleSchema = z.enum(['front_desk', 'administrator']);
 const userCreateSchema = z.object({
   username: z.string().trim().toLowerCase().min(3).max(50).regex(/^[a-z0-9_]+$/),
   full_name: z.string().trim().min(1).max(120),

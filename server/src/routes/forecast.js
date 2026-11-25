@@ -8,7 +8,7 @@ import { forecastQuerySchema } from '../validation/forecast.js';
 
 const router = Router();
 
-router.use(requireAuth, requireRole('reviewer', 'administrator'));
+router.use(requireAuth, requireRole('administrator'));
 
 router.get(
   '/',

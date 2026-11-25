@@ -27,7 +27,7 @@ const submitLimiter = rateLimit({
 router.get(
   '/comments',
   requireAuth,
-  requireRole('reviewer', 'administrator'),
+  requireRole('administrator'),
   asyncHandler(async (req, res) => {
     const { page, pageSize } = parseOrThrow(commentsSchema, req.query);
     const offset = (page - 1) * pageSize;
@@ -61,7 +61,7 @@ router.get(
 router.get(
   '/summary',
   requireAuth,
-  requireRole('reviewer', 'administrator'),
+  requireRole('administrator'),
   asyncHandler(async (req, res) => {
     const { from, to } = parseOrThrow(analyticsSchema, req.query);
     const values = [from, to];

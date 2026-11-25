@@ -7,7 +7,7 @@ import { analyticsSchema, monthSchema } from '../validation/dashboard.js';
 
 const router = Router();
 
-router.use(requireAuth, requireRole('reviewer', 'administrator'));
+router.use(requireAuth, requireRole('administrator'));
 
 router.get(
   '/summary',

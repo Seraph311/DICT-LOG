@@ -9,7 +9,7 @@ import { writeAudit } from '../lib/audit.js';
 
 const router = Router();
 
-router.use(requireAuth, requireRole('reviewer', 'administrator'));
+router.use(requireAuth, requireRole('administrator'));
 
 async function loadSummary(from, to) {
   const values = [from, to];
