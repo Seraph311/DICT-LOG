@@ -40,6 +40,14 @@ The public visitor log is the client landing page at `/`. Staff sign in through 
 visitor submissions use `POST /api/visitors/public`, are rate-limited to 60
 requests per IP every 15 minutes, and never expose saved records.
 
+The public form records Time In on the server. Visitors can choose **Time Out
+(leaving)**, provide the same name and contact number, and complete the CSM survey
+to record their departure. Checkout uses `POST /api/checkout/start` followed by
+`POST /api/checkout/complete`; the 15-minute signed token stays in client memory,
+and survey saving and Time Out are committed together. Checkout lookup is limited
+to 10 attempts per IP every 15 minutes. Staff can close a visit without a survey
+only by entering a reason. Administrators alone can correct recorded times.
+
 ## Database connection
 
 The server supports two connection modes. Pick one in `.env`.
@@ -93,7 +101,6 @@ development only.
 | Username | Role | Password |
 | --- | --- | --- |
 | `frontdesk` | front_desk | `Demo#2026` |
-| `reviewer` | reviewer | `Demo#2026` |
 | `admin` | administrator | `Demo#2026` |
 
 Override the shared demo password with `SEED_DEMO_PASSWORD` before seeding. Quote it
@@ -106,6 +113,9 @@ if it contains `#` (dotenv treats an unquoted `#` as a comment).
   or export payloads.
 - Public visitor entries are stored with `source = 'public'`, no staff creator,
   and a privacy-safe create audit record.
+- Visitor Time In and Time Out are nullable for legacy/imported rows. CSM responses
+  have no visitor reference. Survey-based checkout saves the survey and visitor
+  Time Out atomically; staff closures require an audited reason.
 - Login, survey submissions, and public visitor submissions are rate-limited.
 - CSV and PDF exports contain aggregate data only. Spreadsheet-formula prefixes
   are neutralized in CSV cells.

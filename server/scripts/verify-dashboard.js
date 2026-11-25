@@ -19,11 +19,11 @@ async function login() {
   const response = await fetch(`${API_ORIGIN}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ username: 'reviewer', password: config.seedDemoPassword }),
+    body: JSON.stringify({ username: 'admin', password: config.seedDemoPassword }),
   });
-  if (!response.ok) throw new Error(`Reviewer login failed (${response.status})`);
+  if (!response.ok) throw new Error(`Administrator login failed (${response.status})`);
   const cookie = response.headers.get('set-cookie');
-  if (!cookie) throw new Error('Reviewer login did not return a session cookie');
+  if (!cookie) throw new Error('Administrator login did not return a session cookie');
   return cookie.split(';', 1)[0];
 }
 

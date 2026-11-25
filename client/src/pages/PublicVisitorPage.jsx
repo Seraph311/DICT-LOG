@@ -19,7 +19,7 @@ export default function PublicVisitorPage({ onCheckoutReady }) {
     setCheckoutError('');
     setStartingCheckout(true);
     try {
-      const { token } = await api('/api/visitors/checkout/start', {
+      const { token } = await api('/api/checkout/start', {
         method: 'POST',
         body: { name, contact_number: contactNumber },
       });

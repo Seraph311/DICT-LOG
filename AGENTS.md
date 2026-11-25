@@ -15,16 +15,18 @@ log, analytics, forecast, export, and import.
 - Monorepo: /client, /server, .env.example, README.md
 
 ## Roles
-front_desk (log/search/correct/void visitors), reviewer (dashboards, CSM aggregates,
-export), administrator (everything + users, lookups, import, audit log).
+front_desk (log/search/correct/void visitors), administrator (everything + dashboards,
+CSM aggregates, export, users, lookups, import, audit log).
 
 ## Data entities
 users, visitor_logs, csm_responses, lookup lists (purposes, offices external/internal,
 regions, age_groups), audit_log, import_batches.
 - visitor_logs: id, visit_date, name, gender, purpose, purpose_other, contact_number,
-  created_by, created_at, updated_at, voided (boolean). Void, never hard-delete.
+  created_by, created_at, updated_at, voided (boolean), time_in, time_out,
+  time_out_by, survey_completed, close_reason. Void, never hard-delete. Legacy and
+  imported rows may have null times.
 - csm_responses: id, response_date, age_group, sex, gender, region,
-  service_type, office, created_at. No link to visitor_logs.
+  service_type, office, created_at. Never link a CSM response to a visitor log.
 - audit_log: write a row for every create, edit, void, import, export.
 
 ## Existing-system fields (must be preserved exactly)
@@ -61,8 +63,15 @@ assured that all the information that you will share shall remain confidential."
 - Work on one task at a time. Before coding a task, give a short plan and wait for
   nothing; then implement it.
 
-## Public visitor form (added after Sprint 2)
-Landing page "/" is a public, write-only visitor form (POST /api/visitors/public,
-rate-limited, honeypot, server forces today's Asia/Manila date). visitor_logs has a
-`source` column ('public', 'staff', and later 'import'). Staff log in via the top-right
-button. There must be no public GET, PATCH, or void endpoint.
+## Public visitor form and checkout
+Landing page "/" offers public Time In and Time Out actions. Time In is a public,
+write-only visitor form (POST /api/visitors/public, rate-limited, honeypot, server
+forces today's Asia/Manila date and sets `time_in`). Clients cannot set `time_in`.
+Time Out starts at POST /api/checkout/start and requires a matching open visit,
+then POST /api/checkout/complete requires the signed checkout token and valid CSM
+survey; save the CSM response and close the visit in one transaction. CSM responses
+remain independent and have no visitor reference. The public must never close a
+visit without completing the survey. Staff may close without a survey only with a
+reason; only administrators may correct visit times, with an audit record.
+`visitor_logs.source` is 'public', 'staff', or 'import'. Staff log in via the
+top-right button. There must be no public visitor GET, PATCH, or void endpoint.

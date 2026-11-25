@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { PDFParse } from 'pdf-parse';
+import jwt from 'jsonwebtoken';
 import app from '../src/app.js';
 import { pool } from '../src/db/pool.js';
+import { config } from '../src/config.js';
+import { todayISO } from '../src/validation/visitors.js';
 
 const password = 'Demo#2026';
-const roles = ['anonymous', 'front_desk', 'reviewer', 'administrator'];
+const roles = ['anonymous', 'front_desk', 'administrator'];
 const users = {};
 
 async function login(username) {
@@ -20,9 +23,47 @@ function withCookie(agent, role) {
   return role === 'anonymous' ? agent : agent.set('Cookie', users[role]);
 }
 
+async function createOpenVisit(name, contactNumber) {
+  await request(app)
+    .post('/api/visitors/public')
+    .send({
+      name,
+      gender: 'Female',
+      purpose: 'PSA Appointment',
+      contact_number: contactNumber,
+      website: '',
+    })
+    .expect(201);
+  const { rows } = await pool.query(
+    'SELECT id FROM visitor_logs WHERE name = $1 AND contact_number = $2 ORDER BY id DESC LIMIT 1',
+    [name, contactNumber],
+  );
+  return rows[0].id;
+}
+
+function validSurvey(overrides = {}) {
+  return {
+    response_date: todayISO(),
+    age_group: '26-35',
+    sex: 'Female',
+    gender: 'Feminine',
+    region: 'Bicol Region (Region V)',
+    service_type: 'External/Serbisyong Panlabas',
+    office: 'Cybersecurity Bureau',
+    ...overrides,
+  };
+}
+
+function startCheckout(name, contactNumber, ip = '198.51.100.25') {
+  return request(app)
+    .post('/api/checkout/start')
+    .set('X-Forwarded-For', ip)
+    .send({ name, contact_number: contactNumber });
+}
+
 beforeAll(async () => {
-  for (const role of ['front_desk', 'reviewer', 'administrator']) {
-    const username = role === 'front_desk' ? 'frontdesk' : role === 'administrator' ? 'admin' : 'reviewer';
+  for (const role of ['front_desk', 'administrator']) {
+    const username = role === 'front_desk' ? 'frontdesk' : 'admin';
     users[role] = await login(username);
   }
 });
@@ -102,7 +143,7 @@ describe('validation', () => {
     }).expect(201);
     const listed = await request(app)
       .get('/api/csm/comments?page=1&pageSize=50')
-      .set('Cookie', users.reviewer)
+      .set('Cookie', users.administrator)
       .expect(200);
     expect(listed.body.data.some((item) => item.comment === comment)).toBe(true);
   });
@@ -137,23 +178,55 @@ describe('validation', () => {
     );
     expect(stored.rows[0]).not.toHaveProperty('email');
   });
+
+  it('sets server time in for public and staff entries and rejects client time_in', async () => {
+    await request(app).post('/api/visitors/public').send({
+      name: 'Public Time In Test',
+      gender: 'Male',
+      purpose: 'PSA Appointment',
+      contact_number: '09170000011',
+      website: '',
+    }).expect(201);
+    await request(app).post('/api/visitors/public').send({
+      name: 'Client Time In Test',
+      gender: 'Male',
+      purpose: 'PSA Appointment',
+      contact_number: '09170000012',
+      time_in: '2026-11-01T10:00:00+08:00',
+      website: '',
+    }).expect(400);
+    await request(app).post('/api/visitors').set('Cookie', users.front_desk).send({
+      name: 'Staff Time In Test',
+      gender: 'Female',
+      purpose: 'PSA Appointment',
+      contact_number: '09170000013',
+    }).expect(201);
+
+    const { rows } = await pool.query(
+      `SELECT name, time_in, time_out
+       FROM visitor_logs
+       WHERE name IN ('Public Time In Test', 'Staff Time In Test')`,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.time_in instanceof Date && row.time_out === null)).toBe(true);
+  });
 });
 
 describe('role matrix', () => {
   const cases = [
-    ['dashboard summary', 'get', '/api/dashboard/summary?month=2026-11', [401, 403, 200, 200]],
-    ['dashboard analytics', 'get', '/api/dashboard/analytics?from=2026-11-01&to=2026-11-30', [401, 403, 200, 200]],
-    ['forecast', 'get', '/api/forecast?granularity=week', [401, 403, 200, 200]],
-    ['csm summary', 'get', '/api/csm/summary?from=2026-11-01&to=2026-11-30', [401, 403, 200, 200]],
-    ['csm comments', 'get', '/api/csm/comments?page=1&pageSize=10', [401, 403, 200, 200]],
-    ['csv export', 'get', '/api/export/summary.csv?from=2026-11-01&to=2026-11-30', [401, 403, 200, 200]],
-    ['admin users', 'get', '/api/admin/users', [401, 403, 403, 200]],
-    ['admin regions', 'get', '/api/admin/lookups/regions', [401, 403, 403, 200]],
-    ['admin audit', 'get', '/api/admin/audit', [401, 403, 403, 200]],
-    ['visitor list', 'get', '/api/visitors', [401, 200, 403, 200]],
+    ['dashboard summary', 'get', '/api/dashboard/summary?month=2026-11', [401, 403, 200]],
+    ['dashboard analytics', 'get', '/api/dashboard/analytics?from=2026-11-01&to=2026-11-30', [401, 403, 200]],
+    ['forecast', 'get', '/api/forecast?granularity=week', [401, 403, 200]],
+    ['csm summary', 'get', '/api/csm/summary?from=2026-11-01&to=2026-11-30', [401, 403, 200]],
+    ['csm comments', 'get', '/api/csm/comments?page=1&pageSize=10', [401, 403, 200]],
+    ['csv export', 'get', '/api/export/summary.csv?from=2026-11-01&to=2026-11-30', [401, 403, 200]],
+    ['admin users', 'get', '/api/admin/users', [401, 403, 200]],
+    ['admin regions', 'get', '/api/admin/lookups/regions', [401, 403, 200]],
+    ['admin audit', 'get', '/api/admin/audit', [401, 403, 200]],
+    ['visitor list', 'get', '/api/visitors', [401, 200, 200]],
   ];
 
-  it.each(cases)('%s follows anonymous/front_desk/reviewer/administrator statuses', async (_name, method, path, expected) => {
+  it.each(cases)('%s follows anonymous/front_desk/administrator statuses', async (_name, method, path, expected) => {
     const actual = [];
     for (const role of roles) {
       const response = withCookie(request(app)[method](path), role);
@@ -169,7 +242,217 @@ describe('role matrix', () => {
       if (role !== 'anonymous') req = req.set('Cookie', users[role]);
       actual.push((await req).status);
     }
-    expect(actual).toEqual([401, 403, 403, 200]);
+    expect(actual).toEqual([401, 403, 200]);
+  });
+
+  it('allows checkout start and completion for anonymous, front_desk, and administrator', async () => {
+    for (const [index, role] of roles.entries()) {
+      const name = `Role Checkout ${role}`;
+      const contactNumber = `0917000010${index}`;
+      await createOpenVisit(name, contactNumber);
+      const start = withCookie(
+        request(app)
+          .post('/api/checkout/start')
+          .set('X-Forwarded-For', `198.51.100.${30 + index}`)
+          .send({ name, contact_number: contactNumber }),
+        role,
+      );
+      const { body } = await start.expect(200);
+      const completion = withCookie(
+        request(app)
+          .post('/api/checkout/complete')
+          .send({ ...validSurvey(), token: body.token }),
+        role,
+      );
+      await completion.expect(201);
+    }
+  });
+
+  it('requires a valid checkout token but allows token holders without login', async () => {
+    const name = 'Anonymous Checkout';
+    const phone = '09170000029';
+    await createOpenVisit(name, phone);
+    const { body } = await startCheckout(name, phone, '198.51.100.70').expect(200);
+    await request(app).post('/api/checkout/complete').send(validSurvey()).expect(401);
+    await request(app).post('/api/checkout/complete')
+      .send({ ...validSurvey(), token: 'not-a-token' })
+      .expect(401);
+    await request(app).post('/api/checkout/complete')
+      .send({ ...validSurvey(), token: body.token })
+      .expect(201);
+  });
+});
+
+describe('visitor checkout', () => {
+  it('returns the same generic 404 for wrong and ambiguous details', async () => {
+    const name = 'Ambiguous Checkout';
+    const phone = '09170000021';
+    await createOpenVisit(name, phone);
+    await createOpenVisit(name, phone);
+
+    const wrong = await startCheckout(name, '09170000022', '198.51.100.60');
+    const ambiguous = await startCheckout(name, phone, '198.51.100.61');
+    const expected = { error: { message: 'We could not find an open visit with those details' } };
+    expect(wrong.status).toBe(404);
+    expect(wrong.body).toEqual(expected);
+    expect(ambiguous.status).toBe(404);
+    expect(ambiguous.body).toEqual(expected);
+  });
+
+  it('rejects expired tokens and never sets time out without a completed survey', async () => {
+    const id = await createOpenVisit('Expired Checkout', '09170000023');
+    const expiredToken = jwt.sign(
+      { visit_id: Number(id), purpose: 'checkout' },
+      config.jwtSecret,
+      { expiresIn: -1 },
+    );
+    await request(app).post('/api/checkout/complete')
+      .send({ ...validSurvey(), token: expiredToken })
+      .expect(401);
+    await request(app).post(`/api/visitors/${id}/close`).send({ reason: 'Public close' }).expect(401);
+    await request(app).patch(`/api/visitors/${id}`).send({ time_out: new Date().toISOString() }).expect(401);
+    const open = await pool.query('SELECT time_out FROM visitor_logs WHERE id = $1', [id]);
+    expect(open.rows[0].time_out).toBeNull();
+  });
+
+  it('validates the survey before closing, then closes once with a date-only response', async () => {
+    const name = 'Complete Checkout';
+    const phone = '09170000024';
+    const id = await createOpenVisit(name, phone);
+    const { body: started } = await startCheckout(name, phone, '198.51.100.62').expect(200);
+    const decoded = jwt.decode(started.token);
+    expect(decoded).toMatchObject({ visit_id: Number(id), purpose: 'checkout' });
+    expect(Object.keys(decoded).sort()).toEqual(['exp', 'iat', 'purpose', 'visit_id']);
+
+    await request(app).post('/api/checkout/complete')
+      .send({ ...validSurvey({ office: 'Finance Service' }), token: started.token })
+      .expect(400);
+    let visit = await pool.query(
+      'SELECT time_out, survey_completed FROM visitor_logs WHERE id = $1',
+      [id],
+    );
+    expect(visit.rows[0]).toMatchObject({ time_out: null, survey_completed: false });
+
+    const completed = await request(app).post('/api/checkout/complete')
+      .send({ ...validSurvey(), token: started.token })
+      .expect(201);
+    expect(completed.body.time_out).toBeTruthy();
+    visit = await pool.query(
+      'SELECT time_out, time_out_by, survey_completed FROM visitor_logs WHERE id = $1',
+      [id],
+    );
+    expect(visit.rows[0].time_out_by).toBe('visitor');
+    expect(visit.rows[0].survey_completed).toBe(true);
+    expect(visit.rows[0].time_out).toBeInstanceOf(Date);
+    await request(app).post('/api/checkout/complete')
+      .send({ ...validSurvey(), token: started.token })
+      .expect(409);
+    const closedLookup = await startCheckout(name, phone, '198.51.100.63');
+    expect(closedLookup.status).toBe(404);
+    expect(closedLookup.body).toEqual({
+      error: { message: 'We could not find an open visit with those details' },
+    });
+
+    const response = await pool.query(
+      `SELECT data_type
+       FROM information_schema.columns
+       WHERE table_name = 'csm_responses' AND column_name = 'response_date'`,
+    );
+    expect(response.rows[0].data_type).toBe('date');
+    const links = await pool.query(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_name = 'csm_responses'
+         AND (column_name ILIKE '%visit%' OR column_name ILIKE '%visitor%')`,
+    );
+    expect(links.rows).toHaveLength(0);
+
+    const audit = await pool.query(
+      `SELECT details FROM audit_log
+       WHERE entity = 'visitor_log' AND entity_id = $1 AND action = 'edit'
+       ORDER BY id DESC LIMIT 1`,
+      [String(id)],
+    );
+    expect(audit.rows[0].details).toEqual({ field: 'time_out', by: 'visitor' });
+    expect(JSON.stringify(audit.rows[0].details)).not.toMatch(/Complete Checkout|09170000024/);
+  });
+
+  it('requires a reason for staff close and audits the closure', async () => {
+    const name = 'Staff Close Test';
+    const phone = '09170000026';
+    const id = await createOpenVisit(name, phone);
+
+    await request(app).post(`/api/visitors/${id}/close`)
+      .set('Cookie', users.front_desk)
+      .send({ reason: '   ' })
+      .expect(400);
+    const stillOpen = await pool.query('SELECT time_out FROM visitor_logs WHERE id = $1', [id]);
+    expect(stillOpen.rows[0].time_out).toBeNull();
+
+    const closed = await request(app).post(`/api/visitors/${id}/close`)
+      .set('Cookie', users.front_desk)
+      .send({ reason: 'Visitor left early' })
+      .expect(200);
+    expect(closed.body.visitor.time_out_by).toBe('staff');
+    expect(closed.body.visitor.survey_completed).toBe(false);
+    expect(closed.body.visitor.close_reason).toBe('Visitor left early');
+
+    const audit = await pool.query(
+      `SELECT details FROM audit_log
+       WHERE entity = 'visitor_log' AND entity_id = $1 AND action = 'edit'
+       ORDER BY id DESC LIMIT 1`,
+      [String(id)],
+    );
+    expect(audit.rows[0].details).toEqual({
+      field: 'time_out',
+      by: 'staff',
+      reason: 'Visitor left early',
+    });
+
+    const voidedId = await createOpenVisit('Voided Close Test', '09170000027');
+    await request(app).post(`/api/visitors/${voidedId}/void`)
+      .set('Cookie', users.front_desk)
+      .send({ reason: 'test' })
+      .expect(200);
+    await request(app).post(`/api/visitors/${voidedId}/close`)
+      .set('Cookie', users.front_desk)
+      .send({ reason: 'Must not close' })
+      .expect(409);
+  });
+
+  it('restricts time corrections to administrators and audits them', async () => {
+    const name = 'Time Correction Test';
+    const id = await createOpenVisit(name, '09170000028');
+    const correctedTime = new Date(Date.now() - 60_000).toISOString();
+    await request(app).patch(`/api/visitors/${id}`)
+      .set('Cookie', users.front_desk)
+      .send({ time_in: correctedTime })
+      .expect(403);
+    await request(app).patch(`/api/visitors/${id}`)
+      .set('Cookie', users.administrator)
+      .send({ time_in: correctedTime })
+      .expect(200);
+    const audit = await pool.query(
+      `SELECT details FROM audit_log
+       WHERE entity = 'visitor_log' AND entity_id = $1 AND action = 'edit'
+       ORDER BY id DESC LIMIT 1`,
+      [String(id)],
+    );
+    expect(audit.rows[0].details.changes.times.time_in).toMatchObject({
+      to: correctedTime,
+    });
+    expect(JSON.stringify(audit.rows[0].details)).not.toMatch(/Time Correction Test|09170000028/);
+  });
+
+  it('limits checkout start to ten requests per fifteen minutes per IP', async () => {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const response = await startCheckout(
+        'No Such Visit',
+        '09170000025',
+        '198.51.100.101',
+      );
+      expect(response.status).toBe(404);
+    }
+    await startCheckout('No Such Visit', '09170000025', '198.51.100.101').expect(429);
   });
 });
 
@@ -193,7 +476,7 @@ describe('audit and data integrity', () => {
     await request(app).patch(`/api/visitors/${created.rows[0].id}`).set('Cookie', users.front_desk).send({ name: 'Audit Edited' }).expect(200);
     await request(app).post(`/api/visitors/${created.rows[0].id}/void`).set('Cookie', users.front_desk).send({ reason: 'test' }).expect(200);
     await request(app).post('/api/import/visitors').set('Cookie', users.administrator).attach('file', Buffer.from('visit_date,name,gender,purpose,contact_number\n2026-11-17,Audit Import,Male,PSA Appointment,09170000008'), 'x.csv').expect(200);
-    await request(app).get('/api/export/summary.csv?from=2026-11-01&to=2026-11-30').set('Cookie', users.reviewer).expect(200);
+    await request(app).get('/api/export/summary.csv?from=2026-11-01&to=2026-11-30').set('Cookie', users.administrator).expect(200);
     const after = await pool.query(`SELECT action, details::text AS details FROM audit_log WHERE action IN ('create','edit','void','import','export')`);
     for (const row of after.rows) {
       expect(row.details).not.toMatch(/09170000009|09170000008|@|password/i);
@@ -204,7 +487,7 @@ describe('audit and data integrity', () => {
   it('matches dashboard summary to an independent SQL query including month end', async () => {
     await pool.query(`INSERT INTO visitor_logs (visit_date,name,gender,purpose,contact_number,created_by,source) VALUES ('2026-10-31','Boundary Test','Female','PSA Appointment','09170000007',2,'staff')`);
     const independent = await pool.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE gender='Male')::int AS male, count(*) FILTER (WHERE gender='Female')::int AS female FROM visitor_logs WHERE voided=false AND visit_date BETWEEN '2026-10-01' AND '2026-10-31'`);
-    const response = await request(app).get('/api/dashboard/summary?month=2026-10').set('Cookie', users.reviewer).expect(200);
+    const response = await request(app).get('/api/dashboard/summary?month=2026-10').set('Cookie', users.administrator).expect(200);
     expect(response.body).toMatchObject(independent.rows[0]);
   });
 
@@ -214,8 +497,12 @@ describe('audit and data integrity', () => {
     expect(first.headers['x-import-accepted']).toBe('1');
     expect(first.headers['x-import-duplicates']).toBe('1');
     const admin = await pool.query(`SELECT id FROM users WHERE username='admin'`);
-    await pool.query('UPDATE users SET is_active=false WHERE id=$1', [admin.rows[0].id]);
-    await request(app).get('/api/admin/users').set('Cookie', users.administrator).expect(401);
+    try {
+      await pool.query('UPDATE users SET is_active=false WHERE id=$1', [admin.rows[0].id]);
+      await request(app).get('/api/admin/users').set('Cookie', users.administrator).expect(401);
+    } finally {
+      await pool.query('UPDATE users SET is_active=true WHERE id=$1', [admin.rows[0].id]);
+    }
   });
 });
 
@@ -231,11 +518,11 @@ describe('export privacy', () => {
     );
     const csv = await request(app)
       .get('/api/export/summary.csv?from=2026-11-01&to=2026-11-30')
-      .set('Cookie', users.reviewer)
+      .set('Cookie', users.administrator)
       .expect(200);
     const pdf = await request(app)
       .get('/api/export/summary.pdf?from=2026-11-01&to=2026-11-30')
-      .set('Cookie', users.reviewer)
+      .set('Cookie', users.administrator)
       .expect(200);
     const parser = new PDFParse({ data: Buffer.from(pdf.body) });
     const parsed = await parser.getText();
@@ -249,7 +536,7 @@ describe('export privacy', () => {
   it('has a positive control and no personal data', async () => {
     await pool.query(`INSERT INTO purposes (name, is_other) VALUES ('=HYPERLINK("https://example.com")', false)`);
     await pool.query(`INSERT INTO visitor_logs (visit_date,name,gender,purpose,contact_number,created_by,source) VALUES ('2026-11-18','Formula Label','Male','=HYPERLINK("https://example.com")','09170000005',2,'staff')`);
-    const csv = await request(app).get('/api/export/summary.csv?from=2026-11-01&to=2026-11-30').set('Cookie', users.reviewer).expect(200);
+    const csv = await request(app).get('/api/export/summary.csv?from=2026-11-01&to=2026-11-30').set('Cookie', users.administrator).expect(200);
     expect(csv.text).toContain('Visitor totals');
     expect(csv.text).toContain('DICT Camarines Norte - Visitor Summary Report');
     expect(csv.text).toContain('Period,2026-11-01 to 2026-11-30');
@@ -259,7 +546,7 @@ describe('export privacy', () => {
   });
 
   it('includes one row for every date in the period', async () => {
-    const csv = await request(app).get('/api/export/summary.csv?from=2026-11-01&to=2026-11-30').set('Cookie', users.reviewer).expect(200);
+    const csv = await request(app).get('/api/export/summary.csv?from=2026-11-01&to=2026-11-30').set('Cookie', users.administrator).expect(200);
     const lines = csv.text.replace(/^\uFEFF/, '').split(/\r?\n/);
     const headerIndex = lines.indexOf('Date,Weekday,Count');
     expect(headerIndex).toBeGreaterThan(-1);
@@ -275,7 +562,7 @@ describe('export privacy', () => {
        FROM csm_responses
        WHERE response_date BETWEEN '2026-11-01' AND '2026-11-30'`,
     );
-    const csv = await request(app).get('/api/export/summary.csv?from=2026-11-01&to=2026-11-30').set('Cookie', users.reviewer).expect(200);
+    const csv = await request(app).get('/api/export/summary.csv?from=2026-11-01&to=2026-11-30').set('Cookie', users.administrator).expect(200);
     expect(csv.text).toContain(`Responses in period,${independent.rows[0].total}`);
   });
 
@@ -285,12 +572,12 @@ describe('export privacy', () => {
        FROM csm_responses
        WHERE response_date BETWEEN '2026-11-01' AND '2026-11-30'`,
     );
-    const response = await request(app).get('/api/csm/summary?from=2026-11-01&to=2026-11-30').set('Cookie', users.reviewer).expect(200);
+    const response = await request(app).get('/api/csm/summary?from=2026-11-01&to=2026-11-30').set('Cookie', users.administrator).expect(200);
     expect(response.body.total).toBe(independent.rows[0].total);
   });
 
   it('prints the no-responses message for a period without CSM records', async () => {
-    const csv = await request(app).get('/api/export/summary.csv?from=1999-01-01&to=1999-01-31').set('Cookie', users.reviewer).expect(200);
+    const csv = await request(app).get('/api/export/summary.csv?from=1999-01-01&to=1999-01-31').set('Cookie', users.administrator).expect(200);
     expect(csv.text).toContain('Responses in period,0');
     expect(csv.text).toContain('No survey responses in this period');
   });

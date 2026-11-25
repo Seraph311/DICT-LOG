@@ -1,26 +1,32 @@
 # Test Results
 
-Date: 2026-11-18
+Date: 2026-11-25
 
 ## Automated and verification checks
 
 | Test or script | Result | Evidence |
 | --- | --- | --- |
-| `npm test` | PASS | Isolated PostgreSQL database; 21 Vitest/Supertest tests passed |
+| `npm test` | PASS | Isolated PostgreSQL database; 41 Vitest/Supertest tests passed |
 | Validation cases | PASS | Bad phone, invalid purpose, office/service mismatch, future date, and honeypot returned 400 |
-| Role matrix | PASS | Anonymous/front_desk/reviewer/administrator statuses verified for dashboard, forecast, CSM summary, exports, visitors, admin, and import |
+| Role matrix | PASS | Anonymous/front_desk/administrator statuses verified for dashboard, forecast, CSM summary/comments, exports, visitors, admin, and import |
 | Audit privacy | PASS | Create, edit, void, import, and export rows written; no contact numbers or passwords in details |
 | Dashboard independent SQL check | PASS | Month-end included; independent comparison passed for October 2026 |
 | Import duplicate protection | PASS | Existing and same-file duplicates skipped and reported as `duplicate` |
 | Deactivated cookie rejection | PASS | Deactivated user's old cookie returned 401 |
 | Export privacy | PASS | CSV positive control passed; names, phone numbers, and formula prefixes were absent or neutralized |
 | `verify-forecast.js` | PASS | Hand-computed model and zero-actual MAPE checks passed |
-| `verify-dashboard.js` | PASS | November: 30/17/13; October: 42/26/15; September: 50/20/27 |
-| `verify-export.js` | PASS | Reviewer 200, front desk 403, anonymous 401, PDF extraction and privacy checks passed |
+| `verify-dashboard.js` | PASS | November: 40/13/25; October: 46/24/22; September: 40/15/24 |
+| `verify-export.js` | PASS | Administrator 200, front desk 403, anonymous 401, PDF extraction and privacy checks passed |
+| Public checkout flow | PASS | Cookie-free public Time In 201, token start 200, completion 201, repeat 409 |
+| Checkout failure handling | PASS | Wrong name, wrong phone, and closed visit return identical generic 404; invalid survey returns 400 and leaves visit open |
+| Checkout data integrity | PASS | Visitor records time out as `visitor` with `survey_completed = true`; exactly one CSM row is added; no CSM visit-reference column |
+| Checkout token handling | PASS | Missing/bad/expired tokens return 401; token holds only visit ID and purpose claims (plus JWT timing claims) |
+| Staff close and time correction | PASS | Staff close requires a reason and is audited; front desk cannot correct times; administrator corrections are audited |
+| Checkout rate limit | PASS | 10 attempts per IP per 15 minutes; the next attempt returns 429 |
 | `npm audit --omit=dev` | PASS | 0 production vulnerabilities |
 | Full `npm audit` | FAIL/known limitation | 6 high-severity development-toolchain findings through `picomatch`; automatic fix requires a breaking Vite downgrade |
-| Headless Chrome runtime checks | PASS | `/`, `/survey`, `/login`, `/admin`, `/dashboard`, `/visitors`; no runtime alerts |
-| 360px responsive checks | PASS | No horizontal overflow; `scrollWidth` matched viewport width on checked pages |
+| Headless Chrome runtime checks | PASS | `/`, `/checkout/survey`, and `/visitors` loaded in headless Chrome at 360px |
+| 360px responsive checks | PASS | `documentElement.scrollWidth` and `body.scrollWidth` were 360px on all three checked pages; staff visitor table present |
 | Client build | PASS | `npm run build`; existing Vite chunk-size warning only |
 
 ## Forecast metrics

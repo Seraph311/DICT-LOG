@@ -33,7 +33,7 @@ async function fetchExport(cookie, path) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-const reviewerCookie = await login('reviewer', config.seedDemoPassword);
+const administratorCookie = await login('admin', config.seedDemoPassword);
 const frontDeskCookie = await login('frontdesk', config.seedDemoPassword);
 const from = '2026-11-01';
 const to = '2026-11-30';
@@ -58,11 +58,11 @@ const { rows: beforeAudit } = await pool.query(
   `SELECT count(*)::int AS count
    FROM audit_log
    WHERE action = 'export'
-     AND actor_id = (SELECT id FROM users WHERE username = 'reviewer')`,
+     AND actor_id = (SELECT id FROM users WHERE username = 'admin')`,
 );
 
-const csvBytes = await fetchExport(reviewerCookie, `/api/export/summary.csv?${query}`);
-const pdfBytes = await fetchExport(reviewerCookie, `/api/export/summary.pdf?${query}`);
+const csvBytes = await fetchExport(administratorCookie, `/api/export/summary.csv?${query}`);
+const pdfBytes = await fetchExport(administratorCookie, `/api/export/summary.pdf?${query}`);
 const csvText = csvBytes.toString('utf8');
 const pdfParser = new PDFParse({ data: pdfBytes });
 const pdfResult = await pdfParser.getText();
@@ -101,7 +101,7 @@ const { rows: afterAudit } = await pool.query(
   `SELECT count(*)::int AS count
    FROM audit_log
    WHERE action = 'export'
-     AND actor_id = (SELECT id FROM users WHERE username = 'reviewer')`,
+     AND actor_id = (SELECT id FROM users WHERE username = 'admin')`,
 );
 assert(afterAudit[0].count >= beforeAudit[0].count + 2, 'Export audit rows were not written');
 
@@ -109,7 +109,7 @@ const { rows: auditRows } = await pool.query(
   `SELECT details
    FROM audit_log
    WHERE action = 'export'
-     AND actor_id = (SELECT id FROM users WHERE username = 'reviewer')
+     AND actor_id = (SELECT id FROM users WHERE username = 'admin')
    ORDER BY id DESC
    LIMIT 2`,
 );
@@ -120,7 +120,7 @@ for (const row of auditRows) {
 }
 
 console.log('verify-export: PASS');
-console.log('reviewer CSV/PDF: 200');
+console.log('administrator CSV/PDF: 200');
 console.log('front_desk export: 403');
 console.log('anonymous export: 401');
 console.log('PDF extraction positive control: PASS');

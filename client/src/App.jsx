@@ -48,7 +48,7 @@ export default function App() {
       <Route
         path="/dashboard"
         element={
-          <ProtectedRoute roles={['reviewer', 'administrator']}>
+          <ProtectedRoute roles={['administrator']}>
             <DashboardPage />
           </ProtectedRoute>
         }

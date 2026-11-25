@@ -60,7 +60,7 @@ export default function SurveyPage({ checkoutToken = '' }) {
     setSaving(true);
     try {
       if (checkoutToken) {
-        const result = await api('/api/visitors/checkout/complete', {
+        const result = await api('/api/checkout/complete', {
           method: 'POST',
           body: { ...values, token: checkoutToken },
         });
