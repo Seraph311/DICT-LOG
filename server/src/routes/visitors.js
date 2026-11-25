@@ -11,6 +11,7 @@ import { csmSchema } from '../validation/csm.js';
 import { z } from 'zod';
 import {
   createVisitorSchema,
+  closeVisitorSchema,
   idSchema,
   listVisitorsSchema,
   publicVisitorSchema,
@@ -328,6 +329,9 @@ router.get(
     if (!filters.includeVoided) {
       conditions.push('voided = false');
     }
+    if (filters.inside) {
+      conditions.push('time_in IS NOT NULL AND time_out IS NULL AND voided = false');
+    }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
@@ -343,7 +347,8 @@ router.get(
 
     const { rows } = await pool.query(
       `SELECT id, visit_date, name, gender, purpose, purpose_other, contact_number,
-              created_by, created_at, updated_at, voided
+              created_by, created_at, updated_at, voided, time_in, time_out,
+              time_out_by, survey_completed, close_reason
        FROM visitor_logs
        ${where}
        ORDER BY visit_date DESC, id DESC
@@ -483,6 +488,50 @@ router.patch(
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
+    } finally {
+      client.release();
+    }
+  }),
+);
+
+router.post(
+  '/:id/close',
+  asyncHandler(async (req, res) => {
+    const id = parseOrThrow(idSchema, req.params.id);
+    const { reason } = parseOrThrow(closeVisitorSchema, req.body || {});
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: existingRows } = await client.query(
+        'SELECT id, voided, time_out FROM visitor_logs WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      const existing = existingRows[0];
+      if (!existing) throw new HttpError(404, 'Visitor log not found');
+      if (existing.voided) throw new HttpError(409, 'Voided visitor logs cannot be timed out');
+      if (existing.time_out) throw new HttpError(409, 'Visitor log is already timed out');
+
+      const { rows } = await client.query(
+        `UPDATE visitor_logs
+         SET time_out = now(), time_out_by = 'staff', survey_completed = false,
+             close_reason = $2, updated_at = now()
+         WHERE id = $1
+         RETURNING *`,
+        [id, reason],
+      );
+      const visitor = rows[0];
+      await writeAudit(client, {
+        actorId: req.user.id,
+        action: 'edit',
+        entity: 'visitor_log',
+        entityId: visitor.id,
+        details: { field: 'time_out', by: 'staff', reason },
+      });
+      await client.query('COMMIT');
+      res.json({ visitor });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
     } finally {
       client.release();
     }

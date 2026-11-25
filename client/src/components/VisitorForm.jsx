@@ -17,7 +17,23 @@ function initialValues(initial) {
     purpose: initial.purpose ?? '',
     purpose_other: initial.purpose_other ?? '',
     contact_number: initial.contact_number ?? '',
+    time_in: initial.time_in ? formatManilaInput(initial.time_in) : '',
+    time_out: initial.time_out ? formatManilaInput(initial.time_out) : '',
   };
+}
+
+function formatManilaInput(value) {
+  const parts = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(value));
+  const part = (type) => parts.find((item) => item.type === type).value;
+  return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
 }
 
 export default function VisitorForm({
@@ -81,6 +97,10 @@ export default function VisitorForm({
       contact_number: values.contact_number.trim(),
     };
     if (canEditDate) payload.visit_date = values.visit_date;
+    if (mode === 'edit' && canEditDate) {
+      payload.time_in = values.time_in ? new Date(`${values.time_in}+08:00`).toISOString() : null;
+      payload.time_out = values.time_out ? new Date(`${values.time_out}+08:00`).toISOString() : null;
+    }
     if (isPublic) payload.website = '';
 
     setSubmitting(true);
@@ -258,6 +278,29 @@ export default function VisitorForm({
             </p>
           )}
         </div>
+
+        {mode === 'edit' && canEditDate && (
+          <>
+            <div className="field">
+              <label htmlFor="time_in">Time In (Asia/Manila)</label>
+              <input
+                id="time_in"
+                type="datetime-local"
+                value={values.time_in ?? ''}
+                onChange={(event) => update('time_in', event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="time_out">Time Out (Asia/Manila)</label>
+              <input
+                id="time_out"
+                type="datetime-local"
+                value={values.time_out ?? ''}
+                onChange={(event) => update('time_out', event.target.value)}
+              />
+            </div>
+          </>
+        )}
       </div>
 
       <div className="form-actions">

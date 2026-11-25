@@ -11,12 +11,15 @@ export default function VisitorTable({ refreshKey, onEdit, notify }) {
   const [to, setTo] = useState('');
   const [purpose, setPurpose] = useState('');
   const [showVoided, setShowVoided] = useState(false);
+  const [inside, setInside] = useState(false);
   const [page, setPage] = useState(1);
 
   const [result, setResult] = useState({ data: [], pagination: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [voidingId, setVoidingId] = useState(null);
+  const [closingId, setClosingId] = useState(null);
+  const [closeReason, setCloseReason] = useState('');
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -34,6 +37,7 @@ export default function VisitorTable({ refreshKey, onEdit, notify }) {
     if (to) params.set('to', to);
     if (purpose) params.set('purpose', purpose);
     if (showVoided) params.set('includeVoided', 'true');
+    if (inside) params.set('inside', 'true');
 
     setLoading(true);
     api(`/api/visitors?${params.toString()}`)
@@ -53,7 +57,7 @@ export default function VisitorTable({ refreshKey, onEdit, notify }) {
     return () => {
       ignore = true;
     };
-  }, [debouncedQ, from, to, purpose, page, showVoided, refreshKey]);
+  }, [debouncedQ, from, to, purpose, page, showVoided, inside, refreshKey]);
 
   function resetFilters() {
     setQ('');
@@ -61,6 +65,7 @@ export default function VisitorTable({ refreshKey, onEdit, notify }) {
     setTo('');
     setPurpose('');
     setShowVoided(false);
+    setInside(false);
     setPage(1);
   }
 
@@ -80,6 +85,40 @@ export default function VisitorTable({ refreshKey, onEdit, notify }) {
     } finally {
       setVoidingId(null);
     }
+  }
+
+  async function handleClose(visitor) {
+    setError('');
+    try {
+      await api(`/api/visitors/${visitor.id}/close`, {
+        method: 'POST',
+        body: { reason: closeReason.trim() },
+      });
+      setClosingId(null);
+      setCloseReason('');
+      notify('Visitor timed out without a survey.');
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function formatTime(value) {
+    if (!value) return '—';
+    return new Intl.DateTimeFormat('en-PH', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Manila',
+    }).format(new Date(value));
+  }
+
+  function formatDuration(visitor) {
+    if (!visitor.time_in) return '—';
+    const end = visitor.time_out ? new Date(visitor.time_out) : new Date();
+    const minutes = Math.max(0, Math.floor((end - new Date(visitor.time_in)) / 60000));
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor((minutes % 1440) / 60);
+    const remainingMinutes = minutes % 60;
+    return `${days ? `${days}d ` : ''}${hours}h ${remainingMinutes}m`;
   }
 
   const rows = result.data ?? [];
@@ -156,6 +195,17 @@ export default function VisitorTable({ refreshKey, onEdit, notify }) {
             />
             Show voided
           </label>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={inside}
+              onChange={(event) => {
+                setInside(event.target.checked);
+                setPage(1);
+              }}
+            />
+            Still inside
+          </label>
           <button type="button" className="btn btn-secondary btn-small" onClick={resetFilters}>
             Reset filters
           </button>
@@ -177,6 +227,9 @@ export default function VisitorTable({ refreshKey, onEdit, notify }) {
               <th scope="col">Gender</th>
               <th scope="col">Purpose</th>
               <th scope="col">Contact number</th>
+              <th scope="col">Time In</th>
+              <th scope="col">Time Out</th>
+              <th scope="col">Duration</th>
               <th scope="col">Status</th>
               <th scope="col">Actions</th>
             </tr>
@@ -184,7 +237,7 @@ export default function VisitorTable({ refreshKey, onEdit, notify }) {
           <tbody>
             {rows.length === 0 && !loading ? (
               <tr>
-                <td colSpan={7} className="empty-cell">
+                <td colSpan={10} className="empty-cell">
                   No visitor logs match these filters.
                 </td>
               </tr>
@@ -201,9 +254,16 @@ export default function VisitorTable({ refreshKey, onEdit, notify }) {
                     )}
                   </td>
                   <td className="nowrap">{visitor.contact_number}</td>
+                  <td className="nowrap">{formatTime(visitor.time_in)}</td>
+                  <td className="nowrap">{formatTime(visitor.time_out)}</td>
+                  <td className="nowrap">{formatDuration(visitor)}</td>
                   <td>
                     <span className={visitor.voided ? 'badge badge-void' : 'badge badge-active'}>
-                      {visitor.voided ? 'Voided' : 'Active'}
+                      {visitor.voided
+                        ? 'Voided'
+                        : !visitor.time_in
+                          ? 'Legacy'
+                          : visitor.time_out ? 'Left' : 'Inside'}
                     </span>
                   </td>
                   <td>
@@ -224,6 +284,55 @@ export default function VisitorTable({ refreshKey, onEdit, notify }) {
                       >
                         {voidingId === visitor.id ? 'Voiding…' : 'Void'}
                       </button>
+                      {!visitor.voided && !visitor.time_out && (
+                        closingId === visitor.id ? (
+                          <form
+                            className="close-visit-form"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              handleClose(visitor);
+                            }}
+                          >
+                            <label className="sr-only" htmlFor={`close-reason-${visitor.id}`}>
+                              Reason for closing without survey
+                            </label>
+                            <input
+                              id={`close-reason-${visitor.id}`}
+                              type="text"
+                              maxLength={200}
+                              value={closeReason}
+                              onChange={(event) => setCloseReason(event.target.value)}
+                              placeholder="Short reason"
+                              required
+                            />
+                            <button
+                              type="submit"
+                              className="link-button link-danger"
+                              disabled={!closeReason.trim()}
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              className="link-button"
+                              onClick={() => {
+                                setClosingId(null);
+                                setCloseReason('');
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            className="link-button link-danger"
+                            onClick={() => setClosingId(visitor.id)}
+                          >
+                            Time out without survey
+                          </button>
+                        )
+                      )}
                     </div>
                   </td>
                 </tr>

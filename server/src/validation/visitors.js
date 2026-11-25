@@ -72,10 +72,18 @@ export const listVisitorsSchema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((value) => value === 'true'),
+  inside: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true'),
 });
 
 export const voidVisitorSchema = z.object({
   reason: z.string().trim().max(200).optional(),
+});
+
+export const closeVisitorSchema = z.object({
+  reason: z.string().trim().min(1, 'A reason is required').max(200, 'Reason is too long'),
 });
 
 export const idSchema = z.coerce.number().int().positive();
