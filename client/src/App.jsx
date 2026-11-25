@@ -11,7 +11,7 @@ import VisitorLogPage from './pages/VisitorLogPage.jsx';
 
 function StaffHome() {
   const { user } = useAuth();
-  if (user.role === 'reviewer' || user.role === 'administrator') {
+  if (user.role === 'administrator') {
     return <DashboardPage />;
   }
   return <Navigate to="/visitors" replace />;

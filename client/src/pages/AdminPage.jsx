@@ -43,7 +43,6 @@ function UserPanel() {
         <input placeholder="Full name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
         <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
           <option value="front_desk">Front Desk</option>
-          <option value="reviewer">Reviewer</option>
           <option value="administrator">Administrator</option>
         </select>
         <input type="password" placeholder="Password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
@@ -56,7 +55,6 @@ function UserPanel() {
             <span className="muted">@{user.username}</span>
             <select value={user.role} onChange={(e) => updateUser(user, { role: e.target.value })}>
               <option value="front_desk">Front Desk</option>
-              <option value="reviewer">Reviewer</option>
               <option value="administrator">Administrator</option>
             </select>
             <button className="btn btn-small btn-secondary" type="button" onClick={() => updateUser(user, { is_active: !user.is_active })}>
