@@ -102,8 +102,13 @@ const CSM_COMMENTS = [
 
 const DEMO_USERS = [
   { username: 'frontdesk', fullName: 'Faye Frontdesk', role: 'front_desk' },
-  { username: 'reviewer', fullName: 'Rico Reviewer', role: 'reviewer' },
   { username: 'admin', fullName: 'Ada Administrator', role: 'administrator' },
+];
+
+const OPEN_VISITORS = [
+  { name: 'Mia Santos', contactNumber: '09170000001' },
+  { name: 'Benito Reyes', contactNumber: '09170000002' },
+  { name: 'Carla Navarro', contactNumber: '09170000003' },
 ];
 
 const FIRST_NAMES = [
@@ -184,8 +189,10 @@ function buildVisitor(index, createdBy) {
   start.setMonth(start.getMonth() - 6);
   const spanDays = Math.round((today - start) / 86400000);
 
-  const date = new Date(start.getTime() + randInt(spanDays + 1) * 86400000);
-  while (date.getDay() === 0 || date.getDay() === 6) {
+  const date = index < OPEN_VISITORS.length
+    ? new Date(`${manilaTodayISO()}T00:00:00+08:00`)
+    : new Date(start.getTime() + randInt(spanDays + 1) * 86400000);
+  while (index >= OPEN_VISITORS.length && (date.getDay() === 0 || date.getDay() === 6)) {
     date.setDate(date.getDate() - 1);
   }
 
@@ -194,21 +201,33 @@ function buildVisitor(index, createdBy) {
   const purpose = weightedPurpose();
   const genderRoll = random();
   const gender = genderRoll < 0.47 ? 'Male' : genderRoll < 0.98 ? 'Female' : 'Others';
-  const contactNumber = `${pick(MOBILE_PREFIXES)}${String(randInt(10000000)).padStart(7, '0')}`;
-  const hour = String(8 + randInt(8)).padStart(2, '0');
-  const minute = String(randInt(60)).padStart(2, '0');
+  const openVisit = OPEN_VISITORS[index];
+  const contactNumber = openVisit?.contactNumber
+    ?? `${pick(MOBILE_PREFIXES)}${String(randInt(10000000)).padStart(7, '0')}`;
+  const hour = String(openVisit ? 9 + index : 8 + randInt(8)).padStart(2, '0');
+  const minute = String(openVisit ? 0 : randInt(60)).padStart(2, '0');
   const createdAt = `${visitDate}T${hour}:${minute}:00`;
+  const timeIn = new Date(`${createdAt}+08:00`);
+  const staffClosed = !openVisit && index % 37 === 0;
+  const timeOut = openVisit
+    ? null
+    : new Date(timeIn.getTime() + (30 + randInt(151)) * 60000);
 
   return {
     visitDate,
-    name: `${pick(FIRST_NAMES)} ${pick(LAST_NAMES)}`,
+    name: openVisit?.name ?? `${pick(FIRST_NAMES)} ${pick(LAST_NAMES)}`,
     gender,
     purpose,
     purposeOther: purpose === 'Others' ? pick(OTHER_PURPOSES) : null,
     contactNumber,
     createdBy,
     createdAt,
-    voided: index % 37 === 0,
+    timeIn,
+    timeOut,
+    timeOutBy: openVisit ? null : staffClosed ? 'staff' : 'visitor',
+    surveyCompleted: !openVisit && !staffClosed,
+    closeReason: staffClosed ? 'Visitor departed before completing the survey' : null,
+    voided: index >= OPEN_VISITORS.length && index % 37 === 0,
   };
 }
 
@@ -309,8 +328,9 @@ async function main() {
         await client.query(
           `INSERT INTO visitor_logs
              (visit_date, name, gender, purpose, purpose_other, contact_number,
-              created_by, created_at, updated_at, voided, source)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, 'staff')`,
+              created_by, created_at, updated_at, voided, source, time_in, time_out,
+              time_out_by, survey_completed, close_reason)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, 'staff', $10, $11, $12, $13, $14)`,
           [
             visitor.visitDate,
             visitor.name,
@@ -321,10 +341,15 @@ async function main() {
             visitor.createdBy,
             visitor.createdAt,
             visitor.voided,
+            visitor.timeIn,
+            visitor.timeOut,
+            visitor.timeOutBy,
+            visitor.surveyCompleted,
+            visitor.closeReason,
           ],
         );
       }
-      console.log('Seeded 300 synthetic visitor logs over the last 6 months.');
+      console.log('Seeded 300 synthetic visitor logs, including 3 open visits for today.');
     }
 
     const { rows: csmCountRows } = await client.query('SELECT count(*)::int AS count FROM csm_responses');
@@ -398,7 +423,7 @@ async function main() {
         (SELECT count(*)::int FROM csm_responses) AS csm_responses
     `);
     console.log('Seed complete:', summary[0]);
-    console.log('Demo login: frontdesk / reviewer / admin, password from SEED_DEMO_PASSWORD.');
+    console.log('Demo login: frontdesk / admin, password from SEED_DEMO_PASSWORD.');
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
