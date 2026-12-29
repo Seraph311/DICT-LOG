@@ -1,5 +1,8 @@
 # Test Results
 
+> Historical record from 2026-11-25, kept for traceability. Later verification
+> results are recorded in `se_doc/07_testing/test_results.md`.
+
 Date: 2026-11-25
 
 ## Automated and verification checks
