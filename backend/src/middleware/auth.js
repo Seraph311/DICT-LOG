@@ -20,6 +20,11 @@ export function clearSessionCookie(res) {
   res.clearCookie('token', COOKIE_OPTIONS);
 }
 
+/**
+ * Verify the JWT cookie, then reload the user from PostgreSQL on every request.
+ * The database check makes deactivation and role changes take effect immediately
+ * instead of waiting for the 8-hour token to expire.
+ */
 export async function requireAuth(req, res, next) {
   const token = req.cookies?.token;
   if (!token) {
@@ -47,6 +52,11 @@ export async function requireAuth(req, res, next) {
   }
 }
 
+/**
+ * Allow only the listed roles; must run after requireAuth. Admin-only routes
+ * pass 'administrator', while visitor-log routes allow 'front_desk' and
+ * 'administrator'.
+ */
 export function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.user) {

@@ -106,6 +106,9 @@ async function existsInDatabase(type, data, db) {
   return result.rowCount > 0;
 }
 
+// Dry run parses and validates every row without writing. Duplicate keys compare
+// normalized fields against both earlier rows in the same file and existing
+// non-voided database rows; accepted rows are only inserted on /confirm.
 async function dryRun(type, parsed, mapping, db) {
   const purposes = type === 'visitors'
     ? (await db.query('SELECT name FROM purposes WHERE active = true')).rows.map((row) => row.name)

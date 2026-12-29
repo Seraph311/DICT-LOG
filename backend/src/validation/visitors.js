@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
+// Accepts PH mobile formats 09XXXXXXXXX or +639XXXXXXXXX only.
 const PHONE_PATTERN = /^(09\d{9}|\+639\d{9})$/;
 
+// Current calendar date in Asia/Manila as YYYY-MM-DD; used for server-side
+// "today" defaults and future-date checks.
 export function todayISO() {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Manila',
@@ -34,6 +37,9 @@ const visitorFields = {
     .regex(PHONE_PATTERN, 'Use 09XXXXXXXXX or +639XXXXXXXXX'),
 };
 
+// Visitors choosing "Others" must provide a short description; the route clears
+// purpose_other for all other purposes. Public submissions also carry a honeypot
+// (`website`) that must be empty.
 export const createVisitorSchema = z
   .object(visitorFields)
   .superRefine((data, ctx) => {

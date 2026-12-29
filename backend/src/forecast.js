@@ -1,4 +1,12 @@
-const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * Visitor-volume forecast (see se_doc/05_technology/forecast_algorithm.md).
+ *
+ * Model: moving average of the last 4 weekly periods (or 3 monthly periods),
+ * with a weekday seasonality index applied when forecasting weeks. Accuracy is
+ * estimated by holding out the last 4 weeks (or 2 months): the model predicts
+ * them recursively and is compared with a naive "repeat last observed period"
+ * baseline using MAE and MAPE. MAPE is null when every actual value is zero.
+ */
 
 function parseDate(value) {
   const [year, month, day] = value.split('-').map(Number);
@@ -48,6 +56,8 @@ function movingAverage(history, window) {
   return mean(history.slice(-window));
 }
 
+// Ratio of each weekday's average visitors to the overall daily average.
+// Missing weekdays (or all-zero history) fall back to an index of 1.
 function seasonalIndexes(daily) {
   const totals = Array(7).fill(0);
   const counts = Array(7).fill(0);
@@ -79,6 +89,9 @@ function nextPeriod(period, granularity) {
   return granularity === 'week' ? addDays(period, 7) : addMonths(period, 1);
 }
 
+// Forecast one period. Months use the moving-average level directly; weeks scale
+// the average daily level by the sum of the seven weekday seasonal indexes for
+// the target week.
 function forecastAt(history, granularity, daily, window, period) {
   const base = movingAverage(history.slice(-window), window);
   if (granularity === 'month') return base;
@@ -92,6 +105,7 @@ function forecastAt(history, granularity, daily, window, period) {
   return (base / 7) * seasonalTotal;
 }
 
+// Minimum history, holdout length, and moving-average window per granularity.
 export function calculateForecast({ daily, granularity }) {
   const minimumHistory = granularity === 'week' ? 8 : 4;
   const holdoutSize = granularity === 'week' ? 4 : 2;

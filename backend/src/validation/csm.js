@@ -56,6 +56,13 @@ function isRealDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+/**
+ * CSM validation shared by the public survey and visitor checkout:
+ * - `website` is a honeypot; any non-empty value rejects the submission.
+ * - `age_other` / `gender_other` are required only for Other and forbidden otherwise.
+ * - The selected office must belong to the selected service type.
+ * - Response dates cannot be in the future (Asia/Manila today).
+ */
 export const csmSchema = z
   .object({
     response_date: z

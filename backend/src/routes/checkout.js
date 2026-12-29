@@ -28,6 +28,9 @@ const checkoutTokenSchema = z.object({ token: z.string().min(1).max(2048) });
 const checkoutError = 'We could not find an open visit with those details';
 const invalidTokenError = 'Checkout session is invalid or expired';
 
+// Checkout lookup deliberately returns the same 404 for missing details, bad
+// formats, and ambiguous matches to avoid revealing whether a visitor exists.
+// A successful lookup issues a short-lived token bound only to the visit id.
 router.post(
   '/start',
   checkoutStartLimiter,
@@ -62,6 +65,8 @@ router.post(
   }),
 );
 
+// Time Out is only recorded together with a valid CSM response in one
+// transaction, so the public flow cannot close a visit without the survey.
 router.post(
   '/complete',
   asyncHandler(async (req, res) => {

@@ -95,6 +95,8 @@ async function loadSummary(from, to) {
   };
 }
 
+// Prefix spreadsheet-formula triggers with an apostrophe and quote cells that
+// contain commas, quotes, or newlines. Used for both CSV export and rejection CSV.
 function csvCell(value) {
   const raw = String(value ?? '');
   const text = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;

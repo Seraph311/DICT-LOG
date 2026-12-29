@@ -26,6 +26,8 @@ const publicVisitorLimiter = rateLimit({
   message: { error: { message: 'Too many visitor submissions. Please try again later.' } },
 });
 
+// Public, write-only entry point. The server forces Asia/Manila today and time_in;
+// clients that send time_in are rejected. No public read/update/delete endpoints exist.
 router.post(
   '/public',
   publicVisitorLimiter,
@@ -242,6 +244,8 @@ router.get(
   }),
 );
 
+// Front desk may edit visitor details, but visit date changes and time_in/time_out
+// corrections are administrator-only (enforced here and re-checked on the date).
 router.patch(
   '/:id',
   asyncHandler(async (req, res) => {
