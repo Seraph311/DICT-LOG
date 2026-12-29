@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool } from '../src/db/pool.js';
 
-const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
+const migrationsDir = fileURLToPath(new URL('../../database/migrations/', import.meta.url));
 
 async function main() {
   const client = await pool.connect();

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { PDFParse } from 'pdf-parse';
-import { pool } from '../src/db/pool.js';
-import { config } from '../src/config.js';
+import { pool } from '../../backend/src/db/pool.js';
+import { config } from '../../backend/src/config.js';
 
 const API_ORIGIN = process.env.API_ORIGIN || `http://localhost:${config.port}`;
 const PHONE_PATTERN = /(?:09\d{9}|\+639\d{9})/;

@@ -2,19 +2,26 @@
   "name": "dict-logsheet",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "workspaces": [
-    "client",
-    "server"
+    "frontend",
+    "backend"
   ],
   "scripts": {
-    "dev": "concurrently -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
-    "dev:server": "npm --workspace server run dev",
-    "dev:client": "npm --workspace client run dev",
-    "build": "npm --workspace client run build",
-    "migrate": "npm --workspace server run migrate",
-    "seed": "npm --workspace server run seed",
-    "test": "npm --workspace server test",
-    "start": "npm --workspace server run start"
+    "dev": "concurrently -n backend,frontend -c blue,green \"npm:dev:backend\" \"npm:dev:frontend\"",
+    "dev:backend": "npm --workspace backend run dev",
+    "dev:frontend": "npm --workspace frontend run dev",
+    "dev:server": "npm run dev:backend",
+    "dev:client": "npm run dev:frontend",
+    "build": "npm --workspace frontend run build",
+    "migrate": "npm --workspace backend run migrate",
+    "seed": "npm --workspace backend run seed",
+    "backup": "node scripts/backup.js",
+    "test": "node tests/run-tests.js",
+    "verify:forecast": "node tests/verification/verify-forecast.js",
+    "verify:dashboard": "node tests/verification/verify-dashboard.js",
+    "verify:export": "node tests/verification/verify-export.js",
+    "start": "npm --workspace backend run start"
   },
   "devDependencies": {
     "concurrently": "^10.0.7"

@@ -9,14 +9,15 @@ log, analytics, forecast, export, and import.
 ## Stack
 - Frontend: React (Vite) + Recharts, plain CSS or Tailwind
 - Backend: Node.js + Express REST API (/api/...), zod for validation
-- DB: PostgreSQL with plain SQL migrations in /server/migrations (use `pg`)
+- DB: PostgreSQL with plain SQL migrations in /database/migrations (use `pg`)
 - Auth: bcrypt password hashes, JWT in httpOnly cookie, role middleware
 - Security: helmet, cors config, express-rate-limit, parameterized queries only
-- Monorepo: /client, /server, .env.example, README.md
+- Monorepo: /frontend, /backend, /database, /tests, .env.example, README.md
 
 ## Roles
-front_desk (log/search/correct/void visitors), administrator (everything + dashboards,
-CSM aggregates, export, users, lookups, import, audit log).
+front_desk (log/search/edit/void visitors; close open visits with a reason),
+administrator (everything + dashboards, CSM aggregates/comments, forecast, export,
+users, lookups, import, audit log, visit date/time corrections).
 
 ## Data entities
 users, visitor_logs, csm_responses, lookup lists (purposes, offices external/internal,

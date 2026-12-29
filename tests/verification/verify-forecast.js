@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { calculateForecast, metrics } from '../src/forecast.js';
+import { calculateForecast, metrics } from '../../backend/src/forecast.js';
 
 const handComputedDaily = [10, 20, 30, 40, 50, 60, 70, 80].map((count, index) => ({
   day: `2026-01-${String(index * 7 + 5).padStart(2, '0')}`,

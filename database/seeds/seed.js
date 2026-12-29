@@ -1,6 +1,6 @@
 import bcrypt from 'bcrypt';
-import { pool } from '../src/db/pool.js';
-import { config, isProduction } from '../src/config.js';
+import { pool } from '../../backend/src/db/pool.js';
+import { config, isProduction } from '../../backend/src/config.js';
 
 if (isProduction) {
   console.error('Refusing to run the seed script: NODE_ENV=production.');

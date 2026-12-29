@@ -1,5 +1,5 @@
 {
-  "name": "server",
+  "name": "backend",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,8 +7,8 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "migrate": "node scripts/migrate.js",
-    "seed": "node scripts/seed.js",
-    "test": "node scripts/test.js"
+    "seed": "node ../database/seeds/seed.js",
+    "test": "node ../tests/run-tests.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

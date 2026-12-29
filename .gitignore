@@ -1,5 +1,32 @@
+# Dependencies
 node_modules/
+
+# Build output
 dist/
+build/
+coverage/
+frontend/dist/
+
+# Environment and secrets (keep .env.example tracked)
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Runtime and logs
 *.log
+logs/
+uploads/
+backups/
+*.tmp
+
+# Private/real data must never be committed
+real-data/
+private-data/
+
+# OS and editor files
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/

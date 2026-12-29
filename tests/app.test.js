@@ -3,11 +3,11 @@ import { readFile } from 'node:fs/promises';
 import request from 'supertest';
 import { PDFParse } from 'pdf-parse';
 import jwt from 'jsonwebtoken';
-import app from '../src/app.js';
-import { pool } from '../src/db/pool.js';
-import { config } from '../src/config.js';
-import { todayISO } from '../src/validation/visitors.js';
-import { parseLegacyDate } from '../src/import/legacy.js';
+import app from '../backend/src/app.js';
+import { pool } from '../backend/src/db/pool.js';
+import { config } from '../backend/src/config.js';
+import { todayISO } from '../backend/src/validation/visitors.js';
+import { parseLegacyDate } from '../backend/src/import/legacy.js';
 
 const password = 'Demo#2026';
 const roles = ['anonymous', 'front_desk', 'administrator'];
@@ -609,7 +609,7 @@ describe('legacy CSV imports', () => {
   });
 
   it('supports manual column mapping for renamed visitor headers', async () => {
-    const csv = await readFile(new URL('../../sample-data/renamed-visitor-export-sample.csv', import.meta.url));
+    const csv = await readFile(new URL('./fixtures/sample-data/renamed-visitor-export-sample.csv', import.meta.url));
     const mapping = { name: 1, gender: 2, purpose: 3 };
     const unmapped = await request(app)
       .post('/api/import/visitors')
@@ -648,8 +648,8 @@ describe('legacy CSV imports', () => {
   });
 
   it('matches the 25-row synthetic exports without writing during dry run', async () => {
-    const visitorCsv = await readFile(new URL('../../sample-data/google-sheet-export-sample.csv', import.meta.url));
-    const surveyCsv = await readFile(new URL('../../sample-data/google-form-export-sample.csv', import.meta.url));
+    const visitorCsv = await readFile(new URL('./fixtures/sample-data/google-sheet-export-sample.csv', import.meta.url));
+    const surveyCsv = await readFile(new URL('./fixtures/sample-data/google-form-export-sample.csv', import.meta.url));
     const before = await pool.query(
       `SELECT (SELECT count(*)::int FROM visitor_logs) AS visitors,
               (SELECT count(*)::int FROM csm_responses) AS surveys`,
