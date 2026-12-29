@@ -300,7 +300,7 @@ authenticated staff visitor-log views.
 ## Documentation
 
 The full project documentation is maintained in the sibling Documentation
-Repository: [`../se_doc/README.md`](../se_doc/README.md).
+Repository: [[`../se_doc/README.md`](../se_doc/README.md).](https://github.com/Seraph311/DICT-LOG-DOCUMENTS)
 
 ## Project team
 
