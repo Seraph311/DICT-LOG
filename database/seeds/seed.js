@@ -352,12 +352,14 @@ async function main() {
       console.log('Seeded 300 synthetic visitor logs, including 3 open visits for today.');
     }
 
+    const { rows: visitorCountRows } = await client.query('SELECT count(*)::int AS count FROM visitor_logs');
+    const visitorCount = visitorCountRows[0].count;
     const { rows: csmCountRows } = await client.query('SELECT count(*)::int AS count FROM csm_responses');
     const existingCsmCount = csmCountRows[0].count;
-    if (existingCsmCount >= 150) {
-      console.log(`CSM responses already present (${csmCountRows[0].count}); skipping CSM seed.`);
+    if (existingCsmCount >= visitorCount) {
+      console.log(`CSM responses already cover visitor count (${existingCsmCount}); skipping CSM seed.`);
     } else {
-      for (let index = existingCsmCount; index < 150; index += 1) {
+      for (let index = existingCsmCount; index < visitorCount; index += 1) {
         const response = buildCsm(index);
         await client.query(
           `INSERT INTO csm_responses
@@ -377,7 +379,7 @@ async function main() {
           ],
         );
       }
-      console.log('Seeded 150 synthetic CSM responses over the last 6 months.');
+      console.log(`Seeded synthetic CSM responses to match ${visitorCount} visitor logs; responses remain unlinked.`);
     }
 
     const { rows: commentRows } = await client.query(

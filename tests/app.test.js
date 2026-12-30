@@ -63,6 +63,15 @@ function startCheckout(name, contactNumber, ip = '198.51.100.25') {
     .send({ name, contact_number: contactNumber });
 }
 
+it('seeds at least one anonymous CSM response per visitor log by count', async () => {
+  const { rows } = await pool.query(
+    `SELECT
+       (SELECT count(*)::int FROM visitor_logs) AS visitors,
+       (SELECT count(*)::int FROM csm_responses) AS surveys`,
+  );
+  expect(rows[0].surveys).toBeGreaterThanOrEqual(rows[0].visitors);
+});
+
 beforeAll(async () => {
   for (const role of ['front_desk', 'administrator']) {
     const username = role === 'front_desk' ? 'frontdesk' : 'admin';
